@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
-import { computeFailureFingerprint, redactSensitiveText } from '../redaction.js';
+import {
+  computeFailureClusterKey,
+  computeFailureFingerprint,
+  extractWorkItemIds,
+  redactSensitiveText,
+} from '../redaction.js';
 import type { CanonicalFailure, CanonicalTestRun, SurfaceConfig } from '../types.js';
 
 const xmlParser = new XMLParser({
@@ -91,12 +96,15 @@ export function parseJunitXmlReport(
               : { '#text': String(failureNode) };
           const rawMessage = String(failureObj['@_message'] ?? failureObj['@_type'] ?? 'Test failed');
           const rawDetails = String(failureObj['#text'] ?? rawMessage);
+          const workItemIds = extractWorkItemIds(className, name);
           failures.push({
             testId,
             title: `${className.split('.').pop() ?? className}: ${name}`,
             message: redactSensitiveText(rawMessage, 500),
             details: redactSensitiveText(rawDetails, 2500),
             fingerprint: computeFailureFingerprint(surfaceKey, testId, rawMessage),
+            clusterKey: computeFailureClusterKey(rawMessage),
+            workItemIds: workItemIds.length > 0 ? workItemIds : undefined,
           });
         }
       }

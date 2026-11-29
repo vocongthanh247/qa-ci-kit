@@ -31,6 +31,7 @@ const businessFlowSchema = z.object({
   downstream: z.string().min(1),
   seedRef: z.string().min(1),
   states: z.array(z.string().min(1)).default([]),
+  surfaces: z.array(z.string().min(1)).optional(),
   notes: z.string().optional(),
 });
 

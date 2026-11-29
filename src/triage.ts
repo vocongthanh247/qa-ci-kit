@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { withFileLockSync } from './file-lock.js';
 import {
   loadGapStore,
   renderGapsMarkdown,
@@ -57,6 +58,36 @@ export function saveTriageStoreAtomically(storePath: string, store: TriageStore)
   fs.renameSync(tmpPath, storePath);
 }
 
+const RETENTION_THRESHOLD = 500;
+const RETENTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function pruneStaleResolvedEntries(store: TriageStore, nowMs: number): void {
+  const entries = Object.values(store.entries);
+  if (entries.length <= RETENTION_THRESHOLD) return;
+  for (const entry of entries) {
+    if (entry.status !== 'resolved' && entry.status !== 'ignored') continue;
+    const lastSeenMs = Date.parse(entry.lastSeenAt);
+    if (Number.isFinite(lastSeenMs) && nowMs - lastSeenMs > RETENTION_MAX_AGE_MS) {
+      delete store.entries[entry.fingerprint];
+    }
+  }
+}
+
+function mergeWorkItemIds(
+  existing: readonly string[] | undefined,
+  fromFailure: readonly string[] | undefined,
+  fromMeta: string | undefined,
+): string[] | undefined {
+  const merged = new Set<string>(existing ?? []);
+  for (const id of fromFailure ?? []) {
+    if (id.trim()) merged.add(id.trim().toUpperCase());
+  }
+  if (fromMeta?.trim()) {
+    merged.add(fromMeta.trim().toUpperCase());
+  }
+  return merged.size > 0 ? Array.from(merged) : undefined;
+}
+
 /**
  * Nhập kết quả chạy test mới vào Bug Triage Store:
  * - Tự động đối chiếu fingerprint: lỗi đã được QC đánh dấu [x] logged hoặc ignored sẽ KHÔNG báo là lỗi mới.
@@ -68,92 +99,105 @@ export function ingestRunsIntoTriage(
   runs: readonly CanonicalTestRun[],
   meta: TriageRunMeta = {},
 ): TriageIngestSummary {
-  const now = new Date().toISOString();
-  const store = loadTriageStore(storePath);
+  return withFileLockSync(storePath, () => {
+    const now = new Date().toISOString();
+    const store = loadTriageStore(storePath);
 
-  const newFailures: TriageEntry[] = [];
-  const alreadyLoggedFailures: TriageEntry[] = [];
-  const ignoredFailures: TriageEntry[] = [];
-  const fixedCandidates: TriageEntry[] = [];
+    const newFailures: TriageEntry[] = [];
+    const alreadyLoggedFailures: TriageEntry[] = [];
+    const ignoredFailures: TriageEntry[] = [];
+    const fixedCandidates: TriageEntry[] = [];
 
-  for (const run of runs) {
-    const currentFingerprints = new Set(run.failures.map((f) => f.fingerprint));
+    for (const run of runs) {
+      const currentFingerprints = new Set(run.failures.map((f) => f.fingerprint));
 
-    for (const failure of run.failures) {
-      const existing = store.entries[failure.fingerprint];
-      if (existing) {
-        existing.seenCount += 1;
-        existing.lastSeenAt = now;
-        existing.message = failure.message;
-        existing.details = failure.details;
-        existing.lastBranch = meta.branch ?? existing.lastBranch;
-        existing.lastCommitSha = meta.commitSha ?? existing.lastCommitSha;
-        existing.lastPipelineUrl = meta.pipelineUrl ?? existing.lastPipelineUrl;
-        existing.lastWorkItemId = meta.workItemId ?? existing.lastWorkItemId;
-        existing.fixedCandidate = false;
-        if (existing.status === 'resolved') {
-          existing.status = 'new';
-        }
-        if (existing.status === 'logged') {
-          alreadyLoggedFailures.push(existing);
-        } else if (existing.status === 'ignored') {
-          ignoredFailures.push(existing);
+      for (const failure of run.failures) {
+        const mergedIds = mergeWorkItemIds(
+          store.entries[failure.fingerprint]?.workItemIds,
+          failure.workItemIds,
+          meta.workItemId,
+        );
+        const primaryWorkItemId = failure.workItemIds?.[0] ?? meta.workItemId;
+        const existing = store.entries[failure.fingerprint];
+        if (existing) {
+          existing.seenCount += 1;
+          existing.lastSeenAt = now;
+          existing.message = failure.message;
+          existing.details = failure.details;
+          existing.clusterKey = failure.clusterKey ?? existing.clusterKey;
+          existing.workItemIds = mergedIds;
+          existing.lastBranch = meta.branch ?? existing.lastBranch;
+          existing.lastCommitSha = meta.commitSha ?? existing.lastCommitSha;
+          existing.lastPipelineUrl = meta.pipelineUrl ?? existing.lastPipelineUrl;
+          existing.lastWorkItemId = primaryWorkItemId ?? existing.lastWorkItemId;
+          existing.fixedCandidate = false;
+          if (existing.status === 'resolved') {
+            existing.status = 'new';
+          }
+          if (existing.status === 'logged') {
+            alreadyLoggedFailures.push(existing);
+          } else if (existing.status === 'ignored') {
+            ignoredFailures.push(existing);
+          } else {
+            newFailures.push(existing);
+          }
         } else {
-          newFailures.push(existing);
+          const created: TriageEntry = {
+            fingerprint: failure.fingerprint,
+            surfaceKey: run.surfaceKey,
+            surfaceType: run.surfaceType,
+            framework: run.framework,
+            testId: failure.testId,
+            title: failure.title,
+            message: failure.message,
+            details: failure.details,
+            clusterKey: failure.clusterKey,
+            workItemIds: mergedIds,
+            status: 'new',
+            seenCount: 1,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            lastBranch: meta.branch,
+            lastCommitSha: meta.commitSha,
+            lastPipelineUrl: meta.pipelineUrl,
+            lastWorkItemId: primaryWorkItemId,
+            fixedCandidate: false,
+          };
+          store.entries[failure.fingerprint] = created;
+          newFailures.push(created);
         }
-      } else {
-        const created: TriageEntry = {
-          fingerprint: failure.fingerprint,
-          surfaceKey: run.surfaceKey,
-          surfaceType: run.surfaceType,
-          framework: run.framework,
-          testId: failure.testId,
-          title: failure.title,
-          message: failure.message,
-          details: failure.details,
-          status: 'new',
-          seenCount: 1,
-          firstSeenAt: now,
-          lastSeenAt: now,
-          lastBranch: meta.branch,
-          lastCommitSha: meta.commitSha,
-          lastPipelineUrl: meta.pipelineUrl,
-          lastWorkItemId: meta.workItemId,
-          fixedCandidate: false,
-        };
-        store.entries[failure.fingerprint] = created;
-        newFailures.push(created);
+      }
+
+      if (run.total > 0) {
+        for (const entry of Object.values(store.entries)) {
+          if (
+            entry.surfaceKey === run.surfaceKey &&
+            entry.status === 'logged' &&
+            !currentFingerprints.has(entry.fingerprint)
+          ) {
+            entry.fixedCandidate = true;
+            fixedCandidates.push(entry);
+          }
+        }
       }
     }
 
-    if (run.total > 0) {
-      for (const entry of Object.values(store.entries)) {
-        if (
-          entry.surfaceKey === run.surfaceKey &&
-          entry.status === 'logged' &&
-          !currentFingerprints.has(entry.fingerprint)
-        ) {
-          entry.fixedCandidate = true;
-          fixedCandidates.push(entry);
-        }
-      }
-    }
-  }
+    pruneStaleResolvedEntries(store, Date.now());
+    store.updatedAt = now;
+    saveTriageStoreAtomically(storePath, store);
 
-  store.updatedAt = now;
-  saveTriageStoreAtomically(storePath, store);
+    fs.mkdirSync(path.dirname(htmlOutputPath), { recursive: true });
+    fs.writeFileSync(htmlOutputPath, renderTriageHtml(store, false, false, loadSiblingGaps(storePath)), 'utf-8');
 
-  fs.mkdirSync(path.dirname(htmlOutputPath), { recursive: true });
-  fs.writeFileSync(htmlOutputPath, renderTriageHtml(store, false, false, loadSiblingGaps(storePath)), 'utf-8');
-
-  return {
-    newFailures,
-    alreadyLoggedFailures,
-    ignoredFailures,
-    fixedCandidates,
-    storePath,
-    htmlPath: htmlOutputPath,
-  };
+    return {
+      newFailures,
+      alreadyLoggedFailures,
+      ignoredFailures,
+      fixedCandidates,
+      storePath,
+      htmlPath: htmlOutputPath,
+    };
+  });
 }
 
 /**
@@ -167,28 +211,30 @@ export function updateTriageEntryStatus(
   note?: string,
   htmlOutputPath?: string,
 ): TriageEntry {
-  const store = loadTriageStore(storePath);
-  const entry = store.entries[fingerprint];
-  if (!entry) {
-    throw new Error(`Triage entry with fingerprint "${fingerprint}" not found.`);
-  }
-  entry.status = status;
-  if (planeBugId !== undefined) {
-    entry.planeBugId = planeBugId.trim() || undefined;
-  }
-  if (note !== undefined) {
-    entry.note = note.trim() || undefined;
-  }
-  if (status === 'resolved') {
-    entry.fixedCandidate = false;
-  }
-  store.updatedAt = new Date().toISOString();
-  saveTriageStoreAtomically(storePath, store);
-  if (htmlOutputPath) {
-    fs.mkdirSync(path.dirname(htmlOutputPath), { recursive: true });
-    fs.writeFileSync(htmlOutputPath, renderTriageHtml(store, false), 'utf-8');
-  }
-  return entry;
+  return withFileLockSync(storePath, () => {
+    const store = loadTriageStore(storePath);
+    const entry = store.entries[fingerprint];
+    if (!entry) {
+      throw new Error(`Triage entry with fingerprint "${fingerprint}" not found.`);
+    }
+    entry.status = status;
+    if (planeBugId !== undefined) {
+      entry.planeBugId = planeBugId.trim() || undefined;
+    }
+    if (note !== undefined) {
+      entry.note = note.trim() || undefined;
+    }
+    if (status === 'resolved') {
+      entry.fixedCandidate = false;
+    }
+    store.updatedAt = new Date().toISOString();
+    saveTriageStoreAtomically(storePath, store);
+    if (htmlOutputPath) {
+      fs.mkdirSync(path.dirname(htmlOutputPath), { recursive: true });
+      fs.writeFileSync(htmlOutputPath, renderTriageHtml(store, false), 'utf-8');
+    }
+    return entry;
+  });
 }
 
 function updateSiblingGapStatus(
@@ -198,19 +244,21 @@ function updateSiblingGapStatus(
 ): AutomationGapEntry {
   const gapStorePath = path.join(path.dirname(storePath), 'automation-gaps.json');
   const gapMdPath = path.join(path.dirname(storePath), 'automation-gaps.md');
-  const store = loadGapStore(gapStorePath);
-  const entry = store.gaps[gapId];
-  if (!entry) {
-    throw new Error(`Automation gap "${gapId}" not found.`);
-  }
-  entry.status = status;
-  entry.updatedAt = new Date().toISOString();
-  store.updatedAt = entry.updatedAt;
-  const tmpPath = `${gapStorePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, gapStorePath);
-  fs.writeFileSync(gapMdPath, renderGapsMarkdown(store), 'utf-8');
-  return entry;
+  return withFileLockSync(gapStorePath, () => {
+    const store = loadGapStore(gapStorePath);
+    const entry = store.gaps[gapId];
+    if (!entry) {
+      throw new Error(`Automation gap "${gapId}" not found.`);
+    }
+    entry.status = status;
+    entry.updatedAt = new Date().toISOString();
+    store.updatedAt = entry.updatedAt;
+    const tmpPath = `${gapStorePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, gapStorePath);
+    fs.writeFileSync(gapMdPath, renderGapsMarkdown(store), 'utf-8');
+    return entry;
+  });
 }
 
 function loadSiblingGaps(storePath: string): AutomationGapEntry[] {
@@ -241,6 +289,12 @@ export function renderTriageHtml(
   const loggedCount = entries.filter((e) => e.status === 'logged').length;
   const fixedCount = entries.filter((e) => e.fixedCandidate).length;
   const openGaps = gaps.filter((g) => g.status === 'open');
+  const clusterCounts = new Map<string, number>();
+  for (const e of entries) {
+    if ((e.status === 'new' || e.status === 'logged') && e.clusterKey) {
+      clusterCounts.set(e.clusterKey, (clusterCounts.get(e.clusterKey) ?? 0) + 1);
+    }
+  }
   const surfaceKeys = Array.from(
     new Set([...entries.map((e) => e.surfaceKey), ...openGaps.map((g) => g.surfaceKey)]),
   ).sort();
@@ -285,6 +339,15 @@ export function renderTriageHtml(
       const fixedTag = e.fixedCandidate
         ? '<span class="badge fixed">Passed recently</span>'
         : '';
+      const clusterSize = e.clusterKey ? (clusterCounts.get(e.clusterKey) ?? 1) : 1;
+      const clusterTag =
+        clusterSize > 1
+          ? `<span class="badge resolved" title="Same root-cause error across ${clusterSize} tests">Cluster · ${clusterSize}x</span>`
+          : '';
+      const workItemTags = (e.workItemIds ?? (e.lastWorkItemId ? [e.lastWorkItemId] : []))
+        .slice(0, 3)
+        .map((id) => `<span class="chip">${escapeHtml(id)}</span>`)
+        .join('');
 
       const interactiveControls = interactive
         ? `<div class="actions">
@@ -296,9 +359,9 @@ export function renderTriageHtml(
           </div>`
         : '';
 
-      return `<article class="row-card status-${e.status}" data-status="${e.status}" data-surface="${escapeHtml(e.surfaceKey)}" data-fixed="${e.fixedCandidate ? '1' : '0'}" data-search="${escapeHtml(`${e.title} ${e.testId} ${e.message} ${e.surfaceKey} ${e.planeBugId ?? ''} ${e.fingerprint}`.toLowerCase())}">
+      return `<article class="row-card status-${e.status}" data-status="${e.status}" data-surface="${escapeHtml(e.surfaceKey)}" data-fixed="${e.fixedCandidate ? '1' : '0'}" data-search="${escapeHtml(`${e.title} ${e.testId} ${e.message} ${e.surfaceKey} ${e.planeBugId ?? ''} ${e.fingerprint} ${(e.workItemIds ?? []).join(' ')} ${e.clusterKey ?? ''}`.toLowerCase())}">
         <div class="row-top">
-          <div class="row-tags">${badge}${fixedTag}<span class="chip">${escapeHtml(e.surfaceKey)}</span><span class="chip">${e.seenCount}x</span></div>
+          <div class="row-tags">${badge}${fixedTag}${clusterTag}${workItemTags}<span class="chip">${escapeHtml(e.surfaceKey)}</span><span class="chip">${e.seenCount}x</span></div>
           <button class="btn-ghost" data-template="${escapeHtml(bugTemplate)}" onclick="copyTemplate(this)">${iconCopy} Copy for Plane</button>
         </div>
         <h3>${escapeHtml(e.title)}</h3>
@@ -453,11 +516,15 @@ export function renderTriageHtml(
 
     <div id="list">${cards}${gapsHtml}</div>
     <div id="empty-state" class="empty" ${cards || gapsHtml ? 'hidden' : ''}>No matching failures or manual gaps.</div>
+    <div style="display:flex;justify-content:center;margin-top:14px;">
+      <button id="load-more-btn" class="btn-ghost" hidden onclick="loadMoreRows()">Show more</button>
+    </div>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
     let activeTab = 'all';
+    let pageLimit = 50;
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -466,14 +533,20 @@ export function renderTriageHtml(
     }
     function setTab(mode, btn) {
       activeTab = mode;
+      pageLimit = 50;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
+      applyFilters();
+    }
+    function loadMoreRows() {
+      pageLimit += 50;
       applyFilters();
     }
     function applyFilters() {
       const q = (document.getElementById('search-box')?.value || '').trim().toLowerCase();
       const surf = document.getElementById('surface-select')?.value || 'all';
-      let visible = 0;
+      let matched = 0;
+      let shown = 0;
       document.querySelectorAll('.row-card').forEach(el => {
         const st = el.getAttribute('data-status');
         const fx = el.getAttribute('data-fixed') === '1';
@@ -482,13 +555,22 @@ export function renderTriageHtml(
         const tabOk = activeTab === 'all' || (activeTab === 'fixed' ? fx : st === activeTab);
         const surfOk = surf === 'all' || rowSurf === surf;
         const queryOk = !q || hay.includes(q);
-        const show = tabOk && surfOk && queryOk;
+        const ok = tabOk && surfOk && queryOk;
+        if (ok) matched += 1;
+        const show = ok && (q ? true : shown < pageLimit);
         el.style.display = show ? '' : 'none';
-        if (show) visible += 1;
+        if (show) shown += 1;
       });
       const empty = document.getElementById('empty-state');
-      if (empty) empty.hidden = visible > 0;
+      if (empty) empty.hidden = matched > 0;
+      const moreBtn = document.getElementById('load-more-btn');
+      if (moreBtn) {
+        const remaining = matched - shown;
+        moreBtn.hidden = remaining <= 0;
+        if (remaining > 0) moreBtn.textContent = 'Show more (' + remaining + ' remaining)';
+      }
     }
+    applyFilters();
     document.addEventListener('keydown', (e) => {
       if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
         e.preventDefault();

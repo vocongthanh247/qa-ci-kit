@@ -67,3 +67,40 @@ export function computeFailureFingerprint(
     .digest('hex')
     .slice(0, 16);
 }
+
+/**
+ * Chuẩn hóa thông điệp lỗi để gom cụm các failure có cùng nguyên nhân gốc
+ * (ví dụ: nhiều test cùng fail vì HTTP 502 hoặc ECONNREFUSED khi môi trường staging lỗi).
+ */
+export function computeFailureClusterKey(rawMessage: string): string {
+  const normalized = rawMessage
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+    .replace(/\b\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b/g, '<timestamp>')
+    .replace(/\b\d{4,}\b/g, '<num>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+
+  return normalized || 'unknown-failure';
+}
+
+const WORK_ITEM_TAG_RE = /(?:^|[\s@[(/,;])([A-Z][A-Z0-9]{1,15}-\d{1,7})\b/g;
+
+/**
+ * Trích xuất danh sách mã Plane Work Item (ví dụ `@DAAG-1547` hoặc `DAAG-1547`) từ tên test hoặc tag
+ * để truy vết chính xác từng failure khi chạy Nightly Regression hàng trăm test.
+ */
+export function extractWorkItemIds(...inputs: Array<string | undefined>): string[] {
+  const found = new Set<string>();
+  for (const input of inputs) {
+    if (!input) continue;
+    WORK_ITEM_TAG_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = WORK_ITEM_TAG_RE.exec(input)) !== null) {
+      if (match[1]) {
+        found.add(match[1].toUpperCase());
+      }
+    }
+  }
+  return Array.from(found);
+}

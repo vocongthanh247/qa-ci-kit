@@ -106,7 +106,8 @@ test('parsePlaywrightJsonReport parses Playwright and Mobilewright JSON reports'
                 tests: [{ projectName: 'chromium', status: 'expected', results: [{ duration: 1200 }] }],
               },
               {
-                title: 'blocks invalid password',
+                title: 'blocks invalid password @DAAG-1547',
+                tags: ['@DAAG-1548'],
                 tests: [
                   {
                     projectName: 'chromium',
@@ -136,6 +137,8 @@ test('parsePlaywrightJsonReport parses Playwright and Mobilewright JSON reports'
     assert.equal(run.durationMs, 4200);
     assert.equal(run.failures.length, 1);
     assert.doesNotMatch(run.failures[0]!.message, /secret12345/);
+    assert.deepEqual(run.failures[0]!.workItemIds, ['DAAG-1547', 'DAAG-1548']);
+    assert.ok(run.failures[0]!.clusterKey);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

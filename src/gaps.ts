@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { withFileLockSync } from './file-lock.js';
 
 export type GapCategory = 'MANUAL_ONLY' | 'NEEDS_TESTABILITY_HOOK' | 'BLOCKED_BY_SPEC';
 export type GapSeverity = 'critical' | 'non_critical';
@@ -155,33 +156,35 @@ export function upsertAutomationGap(
     status?: GapStatus;
   },
 ): AutomationGapEntry {
-  const now = new Date().toISOString();
-  const store = loadGapStore(storePath);
-  const id = `${input.workItemId.trim().toUpperCase()}::${input.acId.trim().toUpperCase()}::${input.surfaceKey.trim()}`;
-  const existing = store.gaps[id];
+  return withFileLockSync(storePath, () => {
+    const now = new Date().toISOString();
+    const store = loadGapStore(storePath);
+    const id = `${input.workItemId.trim().toUpperCase()}::${input.acId.trim().toUpperCase()}::${input.surfaceKey.trim()}`;
+    const existing = store.gaps[id];
 
-  const entry: AutomationGapEntry = {
-    id,
-    workItemId: input.workItemId.trim().toUpperCase(),
-    acId: input.acId.trim().toUpperCase(),
-    surfaceKey: input.surfaceKey.trim(),
-    category: input.category,
-    severity: input.severity ?? existing?.severity ?? 'non_critical',
-    summary: input.summary.trim(),
-    reason: input.reason.trim(),
-    manualSteps: input.manualSteps?.trim() || existing?.manualSteps,
-    unblockRequest: input.unblockRequest?.trim() || existing?.unblockRequest,
-    status: input.status ?? existing?.status ?? 'open',
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-  };
+    const entry: AutomationGapEntry = {
+      id,
+      workItemId: input.workItemId.trim().toUpperCase(),
+      acId: input.acId.trim().toUpperCase(),
+      surfaceKey: input.surfaceKey.trim(),
+      category: input.category,
+      severity: input.severity ?? existing?.severity ?? 'non_critical',
+      summary: input.summary.trim(),
+      reason: input.reason.trim(),
+      manualSteps: input.manualSteps?.trim() || existing?.manualSteps,
+      unblockRequest: input.unblockRequest?.trim() || existing?.unblockRequest,
+      status: input.status ?? existing?.status ?? 'open',
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
 
-  store.gaps[id] = entry;
-  store.updatedAt = now;
-  saveGapStoreAtomically(storePath, store);
+    store.gaps[id] = entry;
+    store.updatedAt = now;
+    saveGapStoreAtomically(storePath, store);
 
-  fs.mkdirSync(path.dirname(markdownPath), { recursive: true });
-  fs.writeFileSync(markdownPath, renderGapsMarkdown(store), 'utf-8');
+    fs.mkdirSync(path.dirname(markdownPath), { recursive: true });
+    fs.writeFileSync(markdownPath, renderGapsMarkdown(store), 'utf-8');
 
-  return entry;
+    return entry;
+  });
 }

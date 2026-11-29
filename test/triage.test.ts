@@ -159,3 +159,79 @@ test('Bug Triage Hub remembers [x] logged bugs across runs and flags fixed candi
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Bug Triage Hub clusters shared root-cause failures and renders work item chips', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-plane-cluster-'));
+  try {
+    fs.writeFileSync(
+      path.join(tempDir, '.plane-automation.json'),
+      JSON.stringify({
+        plane: {
+          workspaceSlug: 'qc',
+          projectIdentifier: 'DAAG',
+          readyForQaState: 'Deploy QC',
+          moduleRouting: {},
+          labelRouting: {},
+          defaultSurfaces: ['api-suite'],
+          autoCreateBugs: false,
+        },
+        triage: {
+          storePath: 'triage/store.json',
+          htmlOutputPath: 'triage/index.html',
+        },
+        surfaces: {
+          'api-suite': {
+            type: 'api',
+            framework: 'framework-api',
+            root: '.',
+            rules: [],
+            verifyCmd: 'echo ok',
+            runCmd: 'echo ok',
+            reportFormat: 'junit-xml',
+            reportPath: 'reports',
+          },
+        },
+      }),
+    );
+
+    const clusteredRun = {
+      surfaceKey: 'api-suite',
+      surfaceType: 'api' as const,
+      framework: 'framework-api',
+      total: 2,
+      passed: 0,
+      failed: 2,
+      skipped: 0,
+      durationMs: 200,
+      failures: [
+        {
+          testId: 'SsoTest#testA',
+          title: 'testA',
+          message: '502 Bad Gateway from upstream SSO',
+          details: '502 Bad Gateway',
+          fingerprint: 'aaaa1111bbbb2222',
+          clusterKey: '502 Bad Gateway from upstream SSO',
+          workItemIds: ['DAAG-1547'],
+        },
+        {
+          testId: 'ChatTest#testB',
+          title: 'testB',
+          message: '502 Bad Gateway from upstream SSO',
+          details: '502 Bad Gateway',
+          fingerprint: 'cccc3333dddd4444',
+          clusterKey: '502 Bad Gateway from upstream SSO',
+          workItemIds: ['DAAG-1548'],
+        },
+      ],
+    };
+
+    const res = await runTriageAndNotify(tempDir, [clusteredRun], {});
+    const html = fs.readFileSync(res.triage.htmlPath, 'utf-8');
+    assert.match(html, /Cluster · 2x/);
+    assert.match(html, /DAAG-1547/);
+    assert.match(html, /DAAG-1548/);
+    assert.match(html, /load-more-btn/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

@@ -18,7 +18,7 @@ import {
 import { PlaneClient } from './plane-client.js';
 import { redactSensitiveText } from './redaction.js';
 import { sendTelegramNotification } from './telegram.js';
-import { ingestRunsIntoTriage, updateTriageEntryStatus } from './triage.js';
+import { ingestRunsIntoTriage, loadTriageStore, updateTriageEntryStatus } from './triage.js';
 import type {
   CanonicalFailure,
   CanonicalTestRun,
@@ -251,8 +251,18 @@ export async function getTaskContext(
     };
   });
 
-  const businessFlows = Object.entries(loaded.config.flows).map(([key, flow]) => {
+  const matchedSurfaceKeys = new Set(matchedSurfaces.map((s) => s.key.toLowerCase()));
+  const matchedSurfaceRoots = matchedSurfaces.map((s) => s.config.root.replace(/\\/g, '/').toLowerCase());
+  const allFlows = Object.entries(loaded.config.flows).map(([key, flow]) => {
     const absoluteSeedRef = path.resolve(loaded.baseDir, flow.seedRef);
+    const explicitMatch = flow.surfaces?.some((s) => matchedSurfaceKeys.has(s.toLowerCase())) ?? false;
+    const textMatch =
+      matchedSurfaces.some(
+        (s) =>
+          flow.upstream.toLowerCase().includes(s.key.toLowerCase()) ||
+          flow.downstream.toLowerCase().includes(s.key.toLowerCase()),
+      ) ||
+      matchedSurfaceRoots.some((root) => flow.seedRef.replace(/\\/g, '/').toLowerCase().startsWith(root));
     return {
       key,
       upstream: flow.upstream,
@@ -262,8 +272,13 @@ export async function getTaskContext(
       seedExists: fs.existsSync(absoluteSeedRef),
       states: flow.states,
       notes: flow.notes,
+      _relevant: explicitMatch || textMatch,
     };
   });
+  const relevantFlows = allFlows.filter((f) => f._relevant);
+  const businessFlows = (relevantFlows.length > 0 ? relevantFlows : allFlows).map(
+    ({ _relevant: _unused, ...rest }) => rest,
+  );
 
   const { gapStorePath } = resolveGapPaths(configStartPath);
   const openGaps = Object.values(loadGapStore(gapStorePath).gaps).filter(
@@ -730,27 +745,59 @@ export async function syncRunsToPlane(
       }
     }
 
+    const { storePath, htmlPath } = resolveTriagePaths(configStartPath);
+    const triageStore = loadTriageStore(storePath);
+
     for (const run of runs) {
       for (const failure of run.failures) {
-        const existing = await client.findWorkItemByFingerprint(
-          workspaceSlug,
-          projectId,
-          failure.fingerprint,
-        );
-        if (existing) {
+        const cachedEntry = triageStore.entries[failure.fingerprint];
+        let existingId: string | null = null;
+        let existingIdentifier: string | undefined;
+        if (cachedEntry?.planeBugId) {
+          const foundById = await client
+            .getWorkItemByIdentifier(workspaceSlug, projectId, cachedEntry.planeBugId)
+            .catch(() => null);
+          if (foundById) {
+            existingId = foundById.id;
+            existingIdentifier = foundById.identifier;
+          }
+        }
+        if (!existingId) {
+          const foundByFp = await client.findWorkItemByFingerprint(
+            workspaceSlug,
+            projectId,
+            failure.fingerprint,
+          );
+          if (foundByFp) {
+            existingId = foundByFp.id;
+            existingIdentifier = foundByFp.sequence_id
+              ? `${projectIdentifier}-${foundByFp.sequence_id}`
+              : undefined;
+          }
+        }
+        if (existingId) {
           const rerunComment =
             `<p>🔁 Failure reproduced on <code>${escapeHtml(options.branch ?? 'unknown')}</code> ` +
             `(<code>${escapeHtml((options.commitSha ?? 'unknown').slice(0, 7))}</code>)</p>` +
             `<pre><code>${escapeHtml(failure.message)}</code></pre>`;
-          await client.addWorkItemComment(workspaceSlug, projectId, existing.id, rerunComment);
+          await client.addWorkItemComment(workspaceSlug, projectId, existingId, rerunComment);
+          if (cachedEntry && existingIdentifier && cachedEntry.planeBugId !== existingIdentifier) {
+            updateTriageEntryStatus(storePath, failure.fingerprint, 'logged', existingIdentifier, undefined, htmlPath);
+          }
           bugsUpdated += 1;
         } else {
-          await client.createBugWorkItem(workspaceSlug, projectId, {
+          const created = await client.createBugWorkItem(workspaceSlug, projectId, {
             name: `[AutoBug][${run.surfaceKey}] ${failure.title}`.slice(0, 200),
             descriptionHtml: buildBugDescriptionHtml(workItem.identifier, run, failure, options),
             priority: 'high',
             labelIds: bugLabelIds,
           });
+          const createdIdentifier = created.sequence_id
+            ? `${projectIdentifier}-${created.sequence_id}`
+            : undefined;
+          if (cachedEntry && createdIdentifier) {
+            updateTriageEntryStatus(storePath, failure.fingerprint, 'logged', createdIdentifier, undefined, htmlPath);
+          }
           bugsCreated += 1;
         }
       }

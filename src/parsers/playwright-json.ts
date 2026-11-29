@@ -1,5 +1,10 @@
 import fs from 'node:fs';
-import { computeFailureFingerprint, redactSensitiveText } from '../redaction.js';
+import {
+  computeFailureClusterKey,
+  computeFailureFingerprint,
+  extractWorkItemIds,
+  redactSensitiveText,
+} from '../redaction.js';
 import type { CanonicalFailure, CanonicalTestRun, SurfaceConfig } from '../types.js';
 
 interface PlaywrightResultItem {
@@ -18,6 +23,7 @@ interface PlaywrightTestEntry {
 interface PlaywrightSpec {
   title?: string;
   file?: string;
+  tags?: string[];
   tests?: PlaywrightTestEntry[];
 }
 
@@ -82,6 +88,7 @@ export function parsePlaywrightJsonReport(
         const projectSuffix = testEntry.projectName ? ` [${testEntry.projectName}]` : '';
         const fullTitle = [...nextTrail, specTitle].join(' > ') + projectSuffix;
         const testId = `${specFile}::${fullTitle}`;
+        const workItemIds = extractWorkItemIds(specFile, fullTitle, ...(spec.tags ?? []));
 
         failures.push({
           testId,
@@ -89,6 +96,8 @@ export function parsePlaywrightJsonReport(
           message: redactSensitiveText(rawMessage, 500),
           details: redactSensitiveText(rawDetails, 2500),
           fingerprint: computeFailureFingerprint(surfaceKey, testId, rawMessage),
+          clusterKey: computeFailureClusterKey(rawMessage),
+          workItemIds: workItemIds.length > 0 ? workItemIds : undefined,
         });
       }
     }

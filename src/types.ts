@@ -50,6 +50,8 @@ export interface BusinessFlowConfig {
   seedRef: string;
   /** Vòng đời trạng thái chuẩn của thực thể trong luồng nghiệp vụ. */
   states: string[];
+  /** Danh sách surface key hoặc module liên quan để lọc ngữ cảnh gọn cho AI khi có nhiều flow. */
+  surfaces?: string[];
   /** Ghi chú ngắn về role/precondition nếu cần. */
   notes?: string;
 }
@@ -93,6 +95,10 @@ export interface CanonicalFailure {
   details: string;
   /** Dấu vân tay SHA-256 ổn định dùng để nhận diện bug trùng lặp giữa các lần chạy CI. */
   fingerprint: string;
+  /** Khóa gom cụm nguyên nhân gốc (dùng để gộp nhiều test cùng fail do lỗi hạ tầng). */
+  clusterKey?: string;
+  /** Danh sách mã Plane Work Item trích xuất từ tag/title của từng test (ví dụ DAAG-1547). */
+  workItemIds?: string[];
 }
 
 export interface CanonicalTestRun {
@@ -130,6 +136,10 @@ export interface TriageEntry {
   lastCommitSha?: string;
   lastPipelineUrl?: string;
   lastWorkItemId?: string;
+  /** Danh sách toàn bộ mã Work Item liên quan được trích xuất từ test tag hoặc pipeline. */
+  workItemIds?: string[];
+  /** Khóa gom cụm nguyên nhân gốc để hiển thị cluster trên Bug Triage Hub. */
+  clusterKey?: string;
   /** Đánh dấu true khi lần chạy gần nhất của cùng surface đã pass 100% (gợi ý QC vào đóng Bug). */
   fixedCandidate?: boolean;
 }
