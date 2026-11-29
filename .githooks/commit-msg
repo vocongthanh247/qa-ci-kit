@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Enforce international Conventional Commits on every commit message."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+
+CONVENTIONAL_RE = re.compile(
+    r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
+    r"(?:\([a-z0-9._/-]+\))?!?:\s+[^\s].*$"
+)
+VIETNAMESE_RE = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ"
+    r"ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]"
+)
+MAX_SUBJECT_LEN = 72
+MIN_SUMMARY_LEN = 10
+VAGUE_SUMMARY_RE = re.compile(
+    r"^(update code|fix bug|done|wip|test|abc|minor|misc|temp|update|fix|changes?)\.?$",
+    re.IGNORECASE,
+)
+
+
+def main() -> int:
+    msg_file = pathlib.Path(sys.argv[1])
+    lines = [
+        line
+        for line in msg_file.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    ]
+    subject = lines[0].strip() if lines else ""
+
+    if not subject:
+        print("Commit rejected: commit message cannot be empty.", file=sys.stderr)
+        return 1
+
+    if subject.startswith(("Merge ", 'Revert "')):
+        return 0
+
+    errors: list[str] = []
+    if VIETNAMESE_RE.search(subject):
+        errors.append("Commit subject must be written in English (no Vietnamese diacritics).")
+    if len(subject) > MAX_SUBJECT_LEN:
+        errors.append(f"Commit subject exceeds {MAX_SUBJECT_LEN} characters ({len(subject)}).")
+    if subject.endswith("."):
+        errors.append("Commit subject should not end with a trailing period.")
+    if not CONVENTIONAL_RE.match(subject):
+        errors.append(
+            "Commit subject must follow Conventional Commits: <type>(<optional-scope>): <summary>"
+        )
+    else:
+        summary = subject.split(":", 1)[1].strip()
+        if VAGUE_SUMMARY_RE.match(summary):
+            errors.append(f'Commit summary is too vague: "{summary}". Describe the concrete change.')
+        elif len(summary) < MIN_SUMMARY_LEN:
+            errors.append(
+                f"Commit summary is too short ({len(summary)} chars, minimum {MIN_SUMMARY_LEN})."
+            )
+
+    if errors:
+        print("Commit message rejected:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        print(
+            "\nAllowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert\n"
+            "Examples:\n"
+            "  feat(mobile): add safe screen lock teardown\n"
+            "  fix(config): enforce CLI env precedence over config-local\n"
+            "  docs: update architecture diagram",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

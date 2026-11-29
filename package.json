@@ -1,0 +1,40 @@
+{
+  "name": "@ots/qa-plane-bridge",
+  "version": "1.0.0",
+  "description": "AI-agnostic MCP server and CI/CD CLI bridging Plane with multi-surface QA automation (API, Web, Mobile).",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "qa-plane": "dist/cli.js",
+    "qa-plane-mcp": "dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "examples"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "npm run build && node --test dist-test/test/*.test.js",
+    "test:raw": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "check": "npm run typecheck && npm run lint && npm run build && npm run test:raw"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "fast-xml-parser": "^4.5.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.15.0",
+    "@types/node": "^22.10.0",
+    "eslint": "^9.15.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.0"
+  }
+}

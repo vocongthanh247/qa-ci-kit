@@ -1,0 +1,86 @@
+{
+  "plane": {
+    "workspaceSlug": "REPLACE_ME_WORKSPACE_SLUG",
+    "projectIdentifier": "AUTO",
+    "readyForQaState": "Deploy QC",
+    "moduleRouting": {
+      "G-Connect": ["api-suite", "web-gconnect"],
+      "Chatbot": ["api-suite", "web-chatbox"],
+      "CBCS": ["api-suite", "mobile-cbcs"],
+      "Mobile-Next": ["api-suite", "mobile-mobilewright"]
+    },
+    "labelRouting": {
+      "api": ["api-suite"],
+      "web": ["web-gconnect"],
+      "mobile": ["mobile-mobilewright"]
+    },
+    "defaultSurfaces": ["api-suite"],
+    "autoCreateBugs": false
+  },
+  "triage": {
+    "storePath": "bug-triage/triage-store.json",
+    "htmlOutputPath": "bug-triage/index.html",
+    "publicUrl": "http://mac-mini.local:8090"
+  },
+  "flows": {
+    "incident": {
+      "upstream": "Command Center Web Portal (API)",
+      "downstream": "Field Mobile App (UI)",
+      "seedRef": "api-ag270/src/test/java/vn/ots/qc/api/ag270/workflows/cbcs_ttch/tests/TrafficViolationCoordinationWorkflowApiTest.java",
+      "states": ["NEW", "ASSIGNED", "IN_PROGRESS", "REJECTED", "DONE"],
+      "notes": "Seed via upstream API, verify on mobile UI, then assert reverse sync via API."
+    }
+  },
+  "surfaces": {
+    "api-suite": {
+      "type": "api",
+      "framework": "framework-api",
+      "root": "api-ag270",
+      "rules": [".agents/rules/api-testing-standards.md"],
+      "verifyCmd": "./mvnw -B -ntp test-compile",
+      "runCmd": "./mvnw -B -ntp test -Dgroups={tag}",
+      "reportFormat": "junit-xml",
+      "reportPath": "target/surefire-reports"
+    },
+    "web-gconnect": {
+      "type": "web",
+      "framework": "playwright-ts",
+      "root": "ui-ag270/modules/web/ui-g-connect",
+      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "verifyCmd": "npm run typecheck",
+      "runCmd": "npx playwright test --grep {tag}",
+      "reportFormat": "playwright-json",
+      "reportPath": "test-results/results.json"
+    },
+    "web-chatbox": {
+      "type": "web",
+      "framework": "playwright-ts",
+      "root": "ui-ag270/modules/web/ui-chatbox",
+      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "verifyCmd": "npm run typecheck",
+      "runCmd": "npx playwright test --grep {tag}",
+      "reportFormat": "playwright-json",
+      "reportPath": "test-results/results.json"
+    },
+    "mobile-cbcs": {
+      "type": "mobile",
+      "framework": "appium-java",
+      "root": "ui-ag270/modules/mobile/ui-cbcs",
+      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "verifyCmd": "./mvnw -B -ntp test-compile",
+      "runCmd": "./mvnw -B -ntp test -Dcucumber.filter.tags={tag}",
+      "reportFormat": "junit-xml",
+      "reportPath": "target/surefire-reports"
+    },
+    "mobile-mobilewright": {
+      "type": "mobile",
+      "framework": "mobilewright-ts",
+      "root": "mobile-playwright-consumer",
+      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "verifyCmd": "npm run typecheck && npm run lint",
+      "runCmd": "npx playwright test --grep {tag}",
+      "reportFormat": "playwright-json",
+      "reportPath": "test-results/results.json"
+    }
+  }
+}

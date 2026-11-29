@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.ots.qa-triage-hub</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE_BIN__</string>
+    <string>__BRIDGE_DIR__/dist/cli.js</string>
+    <string>serve</string>
+    <string>--config</string>
+    <string>__CONFIG_PATH__</string>
+    <string>--port</string>
+    <string>__PORT__</string>
+    <string>--host</string>
+    <string>0.0.0.0</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>QA_TRIAGE_STORE_PATH</key>
+    <string>__STORE_PATH__</string>
+    <key>QA_TRIAGE_SECRET</key>
+    <string>__TRIAGE_SECRET__</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/Users/Shared/qa-triage/triage-hub.stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/Shared/qa-triage/triage-hub.stderr.log</string>
+</dict>
+</plist>
