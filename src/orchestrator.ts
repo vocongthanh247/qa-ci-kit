@@ -65,7 +65,7 @@ export const DEFAULT_AUTOMATION_POLICY: AutomationGenerationPolicy = {
     'Step 4: Once clarified and implemented, register the new flow + seedRef in .plane-automation.json so future tasks never ask twice.',
   ],
   mcpContinuousImprovementRule:
-    'If using qa-plane-bridge reveals a missing Plane field/filter, pagination limit, unsupported report format, or repeated manual workaround, proactively report the gap and propose/implement a product-neutral upgrade to qa-plane-bridge with unit tests.',
+    'If using qa-plane-bridge reveals a missing Plane field/filter, pagination limit, unsupported report format, or repeated manual workaround, proactively report the gap and propose/implement a product-neutral upgrade to qa-plane-bridge with unit tests. After upgrading any framework or qa-plane-bridge, run hygiene/checks, sync rules to consumers, and commit+push to GitHub/GitLab/Mac Mini (with user confirmation) so all environments stay continuously up-to-date.',
   nonAutomatableProtocol: {
     prohibitedActions: [
       'Never bypass CAPTCHA, anti-bot, or security controls',
