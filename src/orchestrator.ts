@@ -12,6 +12,7 @@ import {
   upsertAutomationGap,
   type AutomationGapEntry,
   type GapCategory,
+  type GapSeverity,
   type GapStatus,
 } from './gaps.js';
 import { PlaneClient } from './plane-client.js';
@@ -61,7 +62,7 @@ export const DEFAULT_AUTOMATION_POLICY: AutomationGenerationPolicy = {
   missingContextProtocol: [
     'Step 1: ALWAYS inspect availableConfigKeys (returned per surface) and businessFlows.seedRef in .plane-automation.json FIRST before asking the human anything.',
     'Step 2: If still unlisted, perform at most ONE bounded search in workflows/ and check Plane parent/relations.',
-    'Step 3: If upstream data source, trigger API, or testability hooks are still missing, record the unmet requirement via qa_record_gap (MANUAL_ONLY / NEEDS_TESTABILITY_HOOK / BLOCKED_BY_SPEC) and STOP to ask the human (max 3 concise questions). NEVER loop-search or fabricate endpoints/mocks.',
+    'Step 3: Classify any unmet requirement/blocker by severity BEFORE acting: if severity=critical (blocks the core A-Z happy path), record via qa_record_gap (severity: critical) and STOP immediately to ask the human (max 3 concise questions). If severity=non_critical (secondary branch, edge case, or partial hook that does NOT block the core A-Z happy path), record via qa_record_gap (severity: non_critical) and CONTINUE the full automation -> verify -> CI/CD pipeline, reporting the gap post-run via Bug Triage Hub + Telegram. NEVER loop-search or fabricate endpoints/mocks.',
     'Step 4: Once clarified and implemented, register the new flow + seedRef in .plane-automation.json so future tasks never ask twice.',
   ],
   mcpContinuousImprovementRule:
@@ -78,10 +79,12 @@ export const DEFAULT_AUTOMATION_POLICY: AutomationGenerationPolicy = {
       'BLOCKED_BY_SPEC: ambiguous or contradictory AC, missing API schema/contract',
     ],
     requiredEscalationSteps: [
-      'Classify each non-automatable case as MANUAL_ONLY, NEEDS_TESTABILITY_HOOK, or BLOCKED_BY_SPEC',
+      'Classify each non-automatable case by category (MANUAL_ONLY, NEEDS_TESTABILITY_HOOK, or BLOCKED_BY_SPEC) AND severity (critical vs non_critical)',
+      'If severity=critical (blocks core A-Z happy path): record via qa_record_gap and STOP immediately to ask Human before proceeding',
+      'If severity=non_critical (secondary branch/edge case/partial hook not blocking A-Z happy path): record via qa_record_gap, continue full automation -> verify -> CI/CD, and report post-run via Bug Triage Hub + Telegram',
       'Document manual verification steps and exact blocker reason (never fabricate pass)',
       'If NEEDS_TESTABILITY_HOOK or BLOCKED_BY_SPEC, list the concrete Dev/BA request needed to unblock automation',
-      'Return a clear split summary to QC: Automated Cases vs Manual/Blocked Cases',
+      'Return a clear split summary to QC: Automated Cases vs Manual/Blocked Cases (Critical vs Non-Critical)',
     ],
   },
 };
@@ -404,6 +407,7 @@ export function recordAutomationGap(
     acId: string;
     surfaceKey: string;
     category: GapCategory;
+    severity?: GapSeverity;
     summary: string;
     reason: string;
     manualSteps?: string;
@@ -417,16 +421,17 @@ export function recordAutomationGap(
 }
 
 /**
- * Liệt kê danh sách các case chưa đáp ứng automation (có thể lọc theo workItemId hoặc status).
+ * Liệt kê danh sách các case chưa đáp ứng automation (có thể lọc theo workItemId, status hoặc severity).
  */
 export function listAutomationGaps(
   configStartPath: string,
-  filter: { workItemId?: string; status?: GapStatus } = {},
+  filter: { workItemId?: string; status?: GapStatus; severity?: GapSeverity } = {},
 ): AutomationGapEntry[] {
   const { gapStorePath } = resolveGapPaths(configStartPath);
   return Object.values(loadGapStore(gapStorePath).gaps).filter((g) => {
     if (filter.workItemId && g.workItemId !== filter.workItemId.trim().toUpperCase()) return false;
     if (filter.status && g.status !== filter.status) return false;
+    if (filter.severity && (g.severity ?? 'non_critical') !== filter.severity) return false;
     return true;
   });
 }

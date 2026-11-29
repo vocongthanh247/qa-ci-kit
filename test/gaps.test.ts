@@ -74,14 +74,31 @@ test('recordAutomationGap persists central gaps JSON and Markdown checklist', ()
     });
 
     assert.equal(saved.entry.status, 'open');
+    assert.equal(saved.entry.severity, 'non_critical');
     assert.ok(fs.existsSync(saved.gapStorePath));
     assert.ok(fs.existsSync(saved.gapMarkdownPath));
     const md = fs.readFileSync(saved.gapMarkdownPath, 'utf-8');
     assert.match(md, /DAAG-1547/);
     assert.match(md, /NEEDS_TESTABILITY_HOOK/);
+    assert.match(md, /NON-CRITICAL/);
+
+    const criticalSaved = recordAutomationGap(dir, {
+      workItemId: 'DAAG-1547',
+      acId: 'AC-02',
+      surfaceKey: 'api-suite',
+      category: 'BLOCKED_BY_SPEC',
+      severity: 'critical',
+      summary: 'Core SSO happy path blocked by missing client_id',
+      reason: 'Missing SSO client_id for staging environment.',
+    });
+    assert.equal(criticalSaved.entry.severity, 'critical');
+    const mdAfterCritical = fs.readFileSync(saved.gapMarkdownPath, 'utf-8');
+    assert.match(mdAfterCritical, /CRITICAL/);
 
     const listed = listAutomationGaps(dir, { workItemId: 'DAAG-1547', status: 'open' });
-    assert.equal(listed.length, 1);
+    assert.equal(listed.length, 2);
+    assert.equal(listAutomationGaps(dir, { workItemId: 'DAAG-1547', severity: 'critical' }).length, 1);
+    assert.equal(listAutomationGaps(dir, { workItemId: 'DAAG-1547', severity: 'non_critical' }).length, 1);
 
     // Resolve the gap once Dev adds the hook
     recordAutomationGap(dir, {
@@ -93,7 +110,7 @@ test('recordAutomationGap persists central gaps JSON and Markdown checklist', ()
       reason: 'Staging account provisioning API added.',
       status: 'resolved',
     });
-    assert.equal(listAutomationGaps(dir, { workItemId: 'DAAG-1547', status: 'open' }).length, 0);
+    assert.equal(listAutomationGaps(dir, { workItemId: 'DAAG-1547', status: 'open' }).length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

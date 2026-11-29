@@ -280,6 +280,12 @@ export function createQaPlaneMcpServer(): McpServer {
       acId: z.string().min(1).describe('Acceptance criterion ID, e.g. AC-01'),
       surfaceKey: z.string().min(1),
       category: z.enum(['MANUAL_ONLY', 'NEEDS_TESTABILITY_HOOK', 'BLOCKED_BY_SPEC']),
+      severity: z
+        .enum(['critical', 'non_critical'])
+        .optional()
+        .describe(
+          'critical = blocks core A-Z happy path (stop & ask Human immediately); non_critical = secondary/edge case (record gap & continue full CI/CD flow). Defaults to non_critical.',
+        ),
       summary: z.string().min(1),
       reason: z.string().min(1),
       manualSteps: z.string().optional(),
@@ -301,10 +307,11 @@ export function createQaPlaneMcpServer(): McpServer {
     {
       workItemId: z.string().optional(),
       status: z.enum(['open', 'resolved']).optional(),
+      severity: z.enum(['critical', 'non_critical']).optional(),
       configPath: z.string().optional(),
     },
-    async ({ workItemId, status, configPath }) => {
-      const gaps = listAutomationGaps(configPath ?? process.cwd(), { workItemId, status });
+    async ({ workItemId, status, severity, configPath }) => {
+      const gaps = listAutomationGaps(configPath ?? process.cwd(), { workItemId, status, severity });
       return {
         content: [{ type: 'text', text: JSON.stringify(gaps, null, 2) }],
       };

@@ -318,18 +318,20 @@ export function renderTriageHtml(
     .join('\n');
 
   const gapsHtml = openGaps
-    .map(
-      (g) => `<article class="row-card status-gap" data-status="gap" data-surface="${escapeHtml(g.surfaceKey)}" data-fixed="0" data-search="${escapeHtml(`${g.workItemId} ${g.acId} ${g.summary} ${g.reason} ${g.surfaceKey} ${g.category}`.toLowerCase())}">
+    .map((g) => {
+      const sev = (g.severity ?? 'non_critical') === 'critical' ? 'CRITICAL' : 'NON-CRITICAL';
+      const sevBadgeClass = sev === 'CRITICAL' ? 'new' : 'ignored';
+      return `<article class="row-card status-gap" data-status="gap" data-surface="${escapeHtml(g.surfaceKey)}" data-fixed="0" data-search="${escapeHtml(`${g.workItemId} ${g.acId} ${g.summary} ${g.reason} ${g.surfaceKey} ${g.category} ${sev}`.toLowerCase())}">
         <div class="row-top">
-          <div class="row-tags"><span class="badge fixed">${escapeHtml(g.category)}</span><span class="chip">${escapeHtml(g.workItemId)} · ${escapeHtml(g.acId)}</span><span class="chip">${escapeHtml(g.surfaceKey)}</span></div>
+          <div class="row-tags"><span class="badge ${sevBadgeClass}">${sev}</span><span class="badge fixed">${escapeHtml(g.category)}</span><span class="chip">${escapeHtml(g.workItemId)} · ${escapeHtml(g.acId)}</span><span class="chip">${escapeHtml(g.surfaceKey)}</span></div>
           ${interactive ? `<button class="btn-primary" onclick="markGap('${escapeHtml(g.id)}','resolved')">${iconCheck} Mark Manual Done</button>` : ''}
         </div>
         <h3>${escapeHtml(g.summary)}</h3>
         <p class="msg warn">${escapeHtml(g.reason)}</p>
         ${g.unblockRequest ? `<p class="meta"><strong>Unblock request:</strong> ${escapeHtml(g.unblockRequest)}</p>` : ''}
         ${g.manualSteps ? `<p class="meta"><strong>Manual steps:</strong> ${escapeHtml(g.manualSteps)}</p>` : ''}
-      </article>`,
-    )
+      </article>`;
+    })
     .join('\n');
 
   const surfaceOptions = surfaceKeys

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export type GapCategory = 'MANUAL_ONLY' | 'NEEDS_TESTABILITY_HOOK' | 'BLOCKED_BY_SPEC';
+export type GapSeverity = 'critical' | 'non_critical';
 export type GapStatus = 'open' | 'resolved';
 
 export interface AutomationGapEntry {
@@ -10,6 +11,7 @@ export interface AutomationGapEntry {
   acId: string;
   surfaceKey: string;
   category: GapCategory;
+  severity: GapSeverity;
   summary: string;
   reason: string;
   manualSteps?: string;
@@ -113,12 +115,13 @@ export function renderGapsMarkdown(store: AutomationGapStore): string {
     '',
     `> Updated: ${store.updatedAt} · Open gaps: **${openCount}** / Total: **${items.length}**`,
     '',
-    '| Status | Task / AC | Surface | Category | Summary & Blocker | Unblock / Manual Action |',
-    '| :--- | :--- | :--- | :--- | :--- | :--- |',
+    '| Status | Severity | Task / AC | Surface | Category | Summary & Blocker | Unblock / Manual Action |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
   ];
 
   for (const g of items) {
     const statusIcon = g.status === 'open' ? '🟡 OPEN' : '✅ RESOLVED';
+    const sev = (g.severity ?? 'non_critical') === 'critical' ? '🔴 CRITICAL' : '🟠 NON-CRITICAL';
     const action = [
       g.unblockRequest ? `**Unblock:** ${g.unblockRequest}` : '',
       g.manualSteps ? `**Manual:** ${g.manualSteps}` : '',
@@ -126,7 +129,7 @@ export function renderGapsMarkdown(store: AutomationGapStore): string {
       .filter(Boolean)
       .join(' · ');
     lines.push(
-      `| ${statusIcon} | \`${g.workItemId}\` · ${g.acId} | \`${g.surfaceKey}\` | \`${g.category}\` | **${g.summary}** — ${g.reason} | ${action || '—'} |`,
+      `| ${statusIcon} | ${sev} | \`${g.workItemId}\` · ${g.acId} | \`${g.surfaceKey}\` | \`${g.category}\` | **${g.summary}** — ${g.reason} | ${action || '—'} |`,
     );
   }
 
@@ -144,6 +147,7 @@ export function upsertAutomationGap(
     acId: string;
     surfaceKey: string;
     category: GapCategory;
+    severity?: GapSeverity;
     summary: string;
     reason: string;
     manualSteps?: string;
@@ -162,6 +166,7 @@ export function upsertAutomationGap(
     acId: input.acId.trim().toUpperCase(),
     surfaceKey: input.surfaceKey.trim(),
     category: input.category,
+    severity: input.severity ?? existing?.severity ?? 'non_critical',
     summary: input.summary.trim(),
     reason: input.reason.trim(),
     manualSteps: input.manualSteps?.trim() || existing?.manualSteps,
