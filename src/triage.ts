@@ -220,11 +220,10 @@ function loadSiblingGaps(storePath: string): AutomationGapEntry[] {
 }
 
 /**
- * Sinh giao diện Web Bug Triage tập trung (HTML tự chứa, không cần build frontend):
- * - Tách riêng lỗi MỚI (cần QC duyệt) khỏi lỗi ĐÃ LOG [x] (không tốn công rà lại)
- * - Hiển thị luôn mục Automation Gaps & Manual Checklist trên cùng 1 trang
- * - Nút 1-click Copy Bug Template để paste nhanh lên Plane
- * - Khi chạy trên Mac Mini local server, hỗ trợ tick [x] lưu mã Bug Plane (bảo vệ bằng QA_TRIAGE_SECRET nếu có)
+ * Sinh giao diện Web Bug Triage tập trung (HTML tự chứa theo chuẩn ui_ux_pro_max):
+ * - Thiết kế tối giản kiểu công cụ kỹ thuật (Linear/GitHub style), dùng SVG icon thay cho emoji
+ * - Có ô tìm kiếm nhanh (phím tắt `/`), lọc theo trạng thái và lọc theo surface
+ * - Hỗ trợ toast thông báo mượt thay cho alert(), tách rõ lỗi NEW khỏi lỗi ĐÃ LOG [x] và Manual/Gaps
  */
 export function renderTriageHtml(
   store: TriageStore,
@@ -242,20 +241,18 @@ export function renderTriageHtml(
   const loggedCount = entries.filter((e) => e.status === 'logged').length;
   const fixedCount = entries.filter((e) => e.fixedCandidate).length;
   const openGaps = gaps.filter((g) => g.status === 'open');
-  const gapsHtml = openGaps
-    .map(
-      (g) => `<article class="card status-ignored" data-status="gap" data-fixed="0">
-        <header>
-          <div><span class="badge fixed">${escapeHtml(g.category)}</span> <span class="chip">${escapeHtml(g.workItemId)} · ${escapeHtml(g.acId)}</span> <span class="chip">${escapeHtml(g.surfaceKey)}</span></div>
-          ${interactive ? `<button onclick="markGap('${escapeHtml(g.id)}','resolved')">✓ Mark [x] Manual Done</button>` : ''}
-        </header>
-        <h3>${escapeHtml(g.summary)}</h3>
-        <p class="msg">${escapeHtml(g.reason)}</p>
-        ${g.unblockRequest ? `<p class="meta"><strong>Unblock request:</strong> ${escapeHtml(g.unblockRequest)}</p>` : ''}
-        ${g.manualSteps ? `<p class="meta"><strong>Manual steps:</strong> ${escapeHtml(g.manualSteps)}</p>` : ''}
-      </article>`,
-    )
-    .join('\n');
+  const surfaceKeys = Array.from(
+    new Set([...entries.map((e) => e.surfaceKey), ...openGaps.map((g) => g.surfaceKey)]),
+  ).sort();
+
+  const iconCopy =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const iconCheck =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const iconSearch =
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+  const iconLock =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
   const cards = entries
     .map((e) => {
@@ -278,40 +275,66 @@ export function renderTriageHtml(
 
       const badge =
         e.status === 'new'
-          ? '<span class="badge new">NEW · NEED REVIEW</span>'
+          ? '<span class="badge new">New</span>'
           : e.status === 'logged'
-            ? `<span class="badge logged">[x] LOGGED${e.planeBugId ? ` · ${escapeHtml(e.planeBugId)}` : ''}</span>`
+            ? `<span class="badge logged">Logged${e.planeBugId ? ` · ${escapeHtml(e.planeBugId)}` : ''}</span>`
             : e.status === 'ignored'
-              ? '<span class="badge ignored">IGNORED</span>'
-              : '<span class="badge resolved">RESOLVED</span>';
+              ? '<span class="badge ignored">Ignored</span>'
+              : '<span class="badge resolved">Resolved</span>';
 
       const fixedTag = e.fixedCandidate
-        ? '<span class="badge fixed">PASSED RECENTLY · READY TO CLOSE?</span>'
+        ? '<span class="badge fixed">Passed recently</span>'
         : '';
 
       const interactiveControls = interactive
         ? `<div class="actions">
-            <input type="text" id="bug-${escapeHtml(e.fingerprint)}" value="${escapeHtml(e.planeBugId ?? '')}" placeholder="Plane Bug ID (e.g. AUTO-205)" />
-            <button onclick="markEntry('${escapeHtml(e.fingerprint)}','logged')">✓ Mark [x] Logged</button>
-            <button class="secondary" onclick="markEntry('${escapeHtml(e.fingerprint)}','ignored')">Ignore</button>
-            <button class="secondary" onclick="markEntry('${escapeHtml(e.fingerprint)}','resolved')">Resolve</button>
-            <button class="secondary" onclick="markEntry('${escapeHtml(e.fingerprint)}','new')">Reopen</button>
+            <input type="text" id="bug-${escapeHtml(e.fingerprint)}" value="${escapeHtml(e.planeBugId ?? '')}" placeholder="Plane Bug ID (e.g. DAAG-1600)" />
+            <button class="btn-primary" onclick="markEntry('${escapeHtml(e.fingerprint)}','logged')">${iconCheck} Mark Logged</button>
+            <button class="btn-ghost" onclick="markEntry('${escapeHtml(e.fingerprint)}','ignored')">Ignore</button>
+            <button class="btn-ghost" onclick="markEntry('${escapeHtml(e.fingerprint)}','resolved')">Resolve</button>
+            <button class="btn-ghost" onclick="markEntry('${escapeHtml(e.fingerprint)}','new')">Reopen</button>
           </div>`
         : '';
 
-      return `<article class="card status-${e.status}" data-status="${e.status}" data-fixed="${e.fixedCandidate ? '1' : '0'}">
-        <header>
-          <div>${badge} ${fixedTag} <span class="chip">${escapeHtml(e.surfaceKey)}</span> <span class="chip">seen ${e.seenCount}x</span></div>
-          <button class="copy-btn" data-template="${escapeHtml(bugTemplate)}" onclick="copyTemplate(this)">Copy Bug for Plane</button>
-        </header>
+      return `<article class="row-card status-${e.status}" data-status="${e.status}" data-surface="${escapeHtml(e.surfaceKey)}" data-fixed="${e.fixedCandidate ? '1' : '0'}" data-search="${escapeHtml(`${e.title} ${e.testId} ${e.message} ${e.surfaceKey} ${e.planeBugId ?? ''} ${e.fingerprint}`.toLowerCase())}">
+        <div class="row-top">
+          <div class="row-tags">${badge}${fixedTag}<span class="chip">${escapeHtml(e.surfaceKey)}</span><span class="chip">${e.seenCount}x</span></div>
+          <button class="btn-ghost" data-template="${escapeHtml(bugTemplate)}" onclick="copyTemplate(this)">${iconCopy} Copy for Plane</button>
+        </div>
         <h3>${escapeHtml(e.title)}</h3>
-        <p class="meta"><code>${escapeHtml(e.testId)}</code> · fp: <code>${escapeHtml(e.fingerprint)}</code> · last: ${escapeHtml(e.lastSeenAt)}${e.lastPipelineUrl ? ` · <a href="${escapeHtml(e.lastPipelineUrl)}" target="_blank" rel="noreferrer">Pipeline</a>` : ''}</p>
+        <div class="meta">
+          <code>${escapeHtml(e.testId)}</code>
+          <span>·</span>
+          <span>fp <code>${escapeHtml(e.fingerprint)}</code></span>
+          <span>·</span>
+          <span>${escapeHtml(e.lastSeenAt.replace('T', ' ').slice(0, 19))}Z</span>
+          ${e.lastPipelineUrl ? `<span>·</span><a href="${escapeHtml(e.lastPipelineUrl)}" target="_blank" rel="noreferrer">Pipeline</a>` : ''}
+        </div>
         <p class="msg">${escapeHtml(e.message)}</p>
-        <details><summary>Redacted trace</summary><pre>${escapeHtml(e.details)}</pre></details>
+        <details class="trace-box"><summary>View redacted trace</summary><pre>${escapeHtml(e.details)}</pre></details>
         ${interactiveControls}
       </article>`;
     })
     .join('\n');
+
+  const gapsHtml = openGaps
+    .map(
+      (g) => `<article class="row-card status-gap" data-status="gap" data-surface="${escapeHtml(g.surfaceKey)}" data-fixed="0" data-search="${escapeHtml(`${g.workItemId} ${g.acId} ${g.summary} ${g.reason} ${g.surfaceKey} ${g.category}`.toLowerCase())}">
+        <div class="row-top">
+          <div class="row-tags"><span class="badge fixed">${escapeHtml(g.category)}</span><span class="chip">${escapeHtml(g.workItemId)} · ${escapeHtml(g.acId)}</span><span class="chip">${escapeHtml(g.surfaceKey)}</span></div>
+          ${interactive ? `<button class="btn-primary" onclick="markGap('${escapeHtml(g.id)}','resolved')">${iconCheck} Mark Manual Done</button>` : ''}
+        </div>
+        <h3>${escapeHtml(g.summary)}</h3>
+        <p class="msg warn">${escapeHtml(g.reason)}</p>
+        ${g.unblockRequest ? `<p class="meta"><strong>Unblock request:</strong> ${escapeHtml(g.unblockRequest)}</p>` : ''}
+        ${g.manualSteps ? `<p class="meta"><strong>Manual steps:</strong> ${escapeHtml(g.manualSteps)}</p>` : ''}
+      </article>`,
+    )
+    .join('\n');
+
+  const surfaceOptions = surfaceKeys
+    .map((key) => `<option value="${escapeHtml(key)}">${escapeHtml(key)}</option>`)
+    .join('');
 
   return `<!doctype html>
 <html lang="en">
@@ -320,105 +343,193 @@ export function renderTriageHtml(
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>QA Bug Triage Hub</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
-    .wrap { max-width: 1080px; margin: 0 auto; }
-    h1 { margin: 0 0 8px; font-size: 24px; }
-    .sub { color: #94a3b8; margin: 0 0 20px; font-size: 14px; }
-    .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-    .stat { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px 16px; font-size: 14px; }
-    .filters { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
-    .filters button, button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
-    button.secondary { background: #334155; }
-    .card { background: #1e293b; border: 1px solid #334155; border-left: 4px solid #ef4444; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-    .card.status-logged { border-left-color: #22c55e; opacity: 0.85; }
-    .card.status-ignored { border-left-color: #64748b; opacity: 0.7; }
-    .card.status-resolved { border-left-color: #38bdf8; opacity: 0.65; }
-    .card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .card h3 { margin: 10px 0 6px; font-size: 16px; }
-    .meta { color: #94a3b8; font-size: 12px; margin: 0 0 8px; }
-    .meta a { color: #60a5fa; }
+    :root {
+      --bg: #0b0f17;
+      --surface: #111827;
+      --surface-2: #161f30;
+      --border: #1f2937;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --info: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 28px 20px 56px; line-height: 1.5; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+    .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
+    .secret-box { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+    .secret-box input { background: transparent; border: 0; color: var(--text); outline: none; font-size: 12px; width: 170px; }
+    .summary-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .kpi span { display: block; font-size: 12px; color: var(--muted); }
+    .kpi strong { display: block; font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi.kpi-new strong { color: #f87171; }
+    .kpi.kpi-logged strong { color: #4ade80; }
+    .kpi.kpi-gap strong { color: #fbbf24; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn { background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 150ms ease; }
+    .tab-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .tab-btn.active { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+    .search-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .search-input { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 10px; color: var(--muted); }
+    .search-input input { background: transparent; border: 0; color: var(--text); outline: none; font-size: 13px; width: 210px; }
+    select { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+    .row-card { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; transition: border-color 150ms ease; }
+    .row-card:hover { border-color: var(--border-strong); }
+    .row-card.status-logged { border-left-color: var(--accent); opacity: 0.88; }
+    .row-card.status-ignored { border-left-color: #64748b; opacity: 0.72; }
+    .row-card.status-resolved { border-left-color: var(--info); opacity: 0.72; }
+    .row-card.status-gap { border-left-color: var(--warn); }
+    .row-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .row-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .row-card h3 { margin: 8px 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
+    .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+    .meta a { color: var(--info); text-decoration: none; }
+    .meta a:hover { text-decoration: underline; }
     .msg { color: #fca5a5; font-size: 13px; margin: 0 0 8px; }
-    pre { background: #020617; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; color: #cbd5e1; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-    .badge.new { background: #dc2626; color: #fff; }
-    .badge.logged { background: #15803d; color: #fff; }
-    .badge.ignored { background: #475569; color: #fff; }
-    .badge.resolved { background: #0369a1; color: #fff; }
-    .badge.fixed { background: #ca8a04; color: #fff; margin-left: 4px; }
-    .chip { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 2px 7px; font-size: 11px; color: #cbd5e1; }
-    .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
-    .actions input { background: #0f172a; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 6px 10px; font-size: 13px; min-width: 210px; }
+    .msg.warn { color: #fde68a; }
+    .trace-box summary { color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
+    pre { background: #06090f; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; color: #cbd5e1; margin: 8px 0 0; }
+    .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.new { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
+    .badge.logged { background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.35); }
+    .badge.ignored { background: rgba(148,163,184,0.14); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.28); }
+    .badge.resolved { background: rgba(56,189,248,0.15); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); }
+    .badge.fixed { background: rgba(245,158,11,0.16); color: #fcd34d; border: 1px solid rgba(245,158,11,0.35); }
+    .chip { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
+    .actions input { background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; font-size: 12px; min-width: 210px; }
+    button { display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 500; cursor: pointer; transition: all 150ms ease; }
+    .btn-primary { background: #16a34a; color: #fff; border: 1px solid #22c55e; }
+    .btn-primary:hover { background: #15803d; }
+    .btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); }
+    .btn-ghost:hover { background: #1f2937; }
+    .empty { background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 10px; padding: 28px; text-align: center; color: var(--muted); font-size: 13px; }
+    .toast { position: fixed; right: 20px; bottom: 20px; background: #1e293b; color: #f8fafc; border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 14px; font-size: 13px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
+    .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>QA Bug Triage Hub</h1>
-    <p class="sub">Updated: ${escapeHtml(store.updatedAt)} · Mode: ${interactive ? 'Live Mac Mini Server (interactive [x] checkboxes enabled)' : 'Static Artifact Snapshot'}</p>
-    ${interactive && secretRequired ? '<div class="stats"><label class="stat" style="display:flex;align-items:center;gap:8px;">🔐 Triage Secret: <input type="password" id="triage-secret" placeholder="Enter QA_TRIAGE_SECRET" oninput="sessionStorage.setItem(\'qa_triage_secret\', this.value)" style="background:#0f172a;color:#fff;border:1px solid #475569;border-radius:6px;padding:5px 9px;font-size:13px;" /></label></div>' : ''}
-    <div class="stats">
-      <div class="stat">🆕 New to review: <strong>${newCount}</strong></div>
-      <div class="stat">☑️ Already logged [x]: <strong>${loggedCount}</strong></div>
-      <div class="stat">✨ Fixed candidates: <strong>${fixedCount}</strong></div>
-      <div class="stat">📋 Open manual/gaps: <strong>${openGaps.length}</strong></div>
-      <div class="stat">Total tracked: <strong>${entries.length}</strong></div>
+    <header class="topbar">
+      <div>
+        <h1>QA Bug Triage Hub</h1>
+        <p class="sub">Updated ${escapeHtml(store.updatedAt.replace('T', ' ').slice(0, 19))}Z · ${interactive ? 'Mac Mini Live Workspace' : 'Static CI Snapshot'}</p>
+      </div>
+      ${interactive && secretRequired ? `<label class="secret-box">${iconLock}<span>Secret</span><input type="password" id="triage-secret" placeholder="Enter QA_TRIAGE_SECRET" oninput="sessionStorage.setItem('qa_triage_secret', this.value)" /></label>` : ''}
+    </header>
+
+    <section class="summary-strip" aria-label="Summary">
+      <div class="kpi kpi-new"><span>New failures to review</span><strong>${newCount}</strong></div>
+      <div class="kpi kpi-logged"><span>Already logged [x]</span><strong>${loggedCount}</strong></div>
+      <div class="kpi kpi-gap"><span>Manual / Gaps open</span><strong>${openGaps.length}</strong></div>
+      <div class="kpi"><span>Fixed candidates</span><strong>${fixedCount}</strong></div>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="all" onclick="setTab('all', this)">All (${entries.length + openGaps.length})</button>
+        <button class="tab-btn" data-tab="new" onclick="setTab('new', this)">New (${newCount})</button>
+        <button class="tab-btn" data-tab="logged" onclick="setTab('logged', this)">Logged (${loggedCount})</button>
+        <button class="tab-btn" data-tab="gap" onclick="setTab('gap', this)">Manual / Gaps (${openGaps.length})</button>
+        <button class="tab-btn" data-tab="fixed" onclick="setTab('fixed', this)">Fixed (${fixedCount})</button>
+      </div>
+      <div class="search-group">
+        <label class="search-input">${iconSearch}<input id="search-box" type="search" placeholder="Filter by test, ID, fp (press /)" oninput="applyFilters()" /></label>
+        <select id="surface-select" onchange="applyFilters()">
+          <option value="all">All surfaces</option>
+          ${surfaceOptions}
+        </select>
+      </div>
     </div>
-    <div class="filters">
-      <button onclick="filterCards('new')">New (${newCount})</button>
-      <button class="secondary" onclick="filterCards('logged')">Logged [x] (${loggedCount})</button>
-      <button class="secondary" onclick="filterCards('fixed')">Fixed Candidates (${fixedCount})</button>
-      <button class="secondary" onclick="filterCards('gap')">Manual / Gaps (${openGaps.length})</button>
-      <button class="secondary" onclick="filterCards('all')">All (${entries.length + openGaps.length})</button>
-    </div>
-    <div id="list">${cards}${gapsHtml}${!cards && !gapsHtml ? '<p>No failures or gaps tracked yet.</p>' : ''}</div>
+
+    <div id="list">${cards}${gapsHtml}</div>
+    <div id="empty-state" class="empty" ${cards || gapsHtml ? 'hidden' : ''}>No matching failures or manual gaps.</div>
   </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <script>
-    function filterCards(mode) {
-      document.querySelectorAll('.card').forEach(el => {
+    let activeTab = 'all';
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2000);
+    }
+    function setTab(mode, btn) {
+      activeTab = mode;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      applyFilters();
+    }
+    function applyFilters() {
+      const q = (document.getElementById('search-box')?.value || '').trim().toLowerCase();
+      const surf = document.getElementById('surface-select')?.value || 'all';
+      let visible = 0;
+      document.querySelectorAll('.row-card').forEach(el => {
         const st = el.getAttribute('data-status');
         const fx = el.getAttribute('data-fixed') === '1';
-        el.style.display = (mode === 'all' || (mode === 'fixed' ? fx : st === mode)) ? '' : 'none';
+        const rowSurf = el.getAttribute('data-surface') || '';
+        const hay = el.getAttribute('data-search') || '';
+        const tabOk = activeTab === 'all' || (activeTab === 'fixed' ? fx : st === activeTab);
+        const surfOk = surf === 'all' || rowSurf === surf;
+        const queryOk = !q || hay.includes(q);
+        const show = tabOk && surfOk && queryOk;
+        el.style.display = show ? '' : 'none';
+        if (show) visible += 1;
       });
+      const empty = document.getElementById('empty-state');
+      if (empty) empty.hidden = visible > 0;
     }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+        e.preventDefault();
+        document.getElementById('search-box')?.focus();
+      }
+    });
     async function copyTemplate(btn) {
       const text = btn.getAttribute('data-template');
       await navigator.clipboard.writeText(text);
-      const old = btn.textContent;
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = old; }, 1200);
+      showToast('Copied bug template for Plane');
     }
     (function restoreSecret() {
       const el = document.getElementById('triage-secret');
       if (el) el.value = sessionStorage.getItem('qa_triage_secret') || '';
     })();
+    function getAuthHeaders() {
+      const secretEl = document.getElementById('triage-secret');
+      const secret = secretEl ? secretEl.value : (sessionStorage.getItem('qa_triage_secret') || '');
+      const headers = { 'Content-Type': 'application/json' };
+      if (secret) headers['X-Triage-Secret'] = secret;
+      return headers;
+    }
     async function markEntry(fp, status) {
       const input = document.getElementById('bug-' + fp);
       const planeBugId = input ? input.value : '';
-      const secretEl = document.getElementById('triage-secret');
-      const secret = secretEl ? secretEl.value : (sessionStorage.getItem('qa_triage_secret') || '');
-      const headers = { 'Content-Type': 'application/json' };
-      if (secret) headers['X-Triage-Secret'] = secret;
       const res = await fetch('/api/triage/' + encodeURIComponent(fp), {
         method: 'POST',
-        headers,
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status, planeBugId })
       });
       if (res.ok) location.reload();
-      else if (res.status === 401) alert('Unauthorized: please enter the valid Triage Secret.');
-      else alert('Failed to update status');
+      else if (res.status === 401) showToast('Unauthorized: enter valid QA_TRIAGE_SECRET');
+      else showToast('Failed to update bug status');
     }
     async function markGap(gapId, status) {
-      const secretEl = document.getElementById('triage-secret');
-      const secret = secretEl ? secretEl.value : (sessionStorage.getItem('qa_triage_secret') || '');
-      const headers = { 'Content-Type': 'application/json' };
-      if (secret) headers['X-Triage-Secret'] = secret;
       const res = await fetch('/api/gaps/' + encodeURIComponent(gapId), {
         method: 'POST',
-        headers,
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status })
       });
       if (res.ok) location.reload();
-      else if (res.status === 401) alert('Unauthorized: please enter the valid Triage Secret.');
-      else alert('Failed to update gap status');
+      else if (res.status === 401) showToast('Unauthorized: enter valid QA_TRIAGE_SECRET');
+      else showToast('Failed to update gap status');
     }
   </script>
 </body>
