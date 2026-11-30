@@ -15,6 +15,10 @@ const xmlParser = new XMLParser({
   textNodeName: '#text',
   parseTagValue: false,
   trimValues: true,
+  processEntities: {
+    enabled: true,
+    maxTotalExpansions: 100_000,
+  },
 });
 
 function toArray<T>(value: T | T[] | undefined | null): T[] {
