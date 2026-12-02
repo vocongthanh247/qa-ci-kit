@@ -2,4 +2,19 @@
 set -eu
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Pre-commit (optional early local detection; mandatory enforcement runs in CI secret-scan)
+if command -v gitleaks >/dev/null 2>&1; then
+  CONFIG_ARG=""
+  if [ -f "$REPO_ROOT/.gitleaks.toml" ]; then
+    CONFIG_ARG="--config=$REPO_ROOT/.gitleaks.toml"
+  fi
+  if gitleaks git --help >/dev/null 2>&1; then
+    gitleaks git "$REPO_ROOT" $CONFIG_ARG --staged --redact --no-banner
+  else
+    gitleaks protect --source="$REPO_ROOT" $CONFIG_ARG --staged --redact --no-banner
+  fi
+fi
+
 exec python3 "$REPO_ROOT/scripts/check_hygiene.py"

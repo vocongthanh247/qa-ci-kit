@@ -1,3 +1,6 @@
+include:
+  - local: '/ci/security.gitlab-ci.yml'
+
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -51,6 +54,7 @@ npm-publish:
   image: node:22-bookworm
   timeout: 10m
   needs:
+    - secret-scan
     - source-hygiene
     - verify
   variables:
@@ -82,6 +86,7 @@ deploy-macmini:
   resource_group: qa-plane-bridge-macmini
   timeout: 10m
   needs:
+    - secret-scan
     - source-hygiene
     - verify
   script:

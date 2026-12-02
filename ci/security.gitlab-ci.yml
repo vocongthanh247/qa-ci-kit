@@ -1,0 +1,46 @@
+# Shared Mandatory CI Secret Scanning Gate (Gitleaks)
+#
+# Architecture:
+#   - Local pre-commit (.githooks/pre-commit): optional early feedback when gitleaks is installed locally.
+#   - CI on Merge Request / Push (this job): MANDATORY blocking gate (allow_failure: false).
+#   - Scans ONLY the commit diff range of the MR/push (never full history on every commit;
+#     run a full-history audit once on initial onboarding or rule overhaul).
+#
+# Consumer usage (inherits exact versioned gate from Framework tag):
+#   include:
+#     - project: 'qc-quality-control/framework-playwright' # or framework-api / framework-appium
+#       ref: 'v1.2.0'
+#       file: '/ci/security.gitlab-ci.yml'
+
+secret-scan:
+  stage: validate
+  image:
+    name: zricethezav/gitleaks:v8.24.0
+    entrypoint: [""]
+  timeout: 5m
+  interruptible: true
+  allow_failure: false
+  variables:
+    GIT_STRATEGY: fetch
+    GIT_DEPTH: "50"
+  cache: {}
+  before_script: []
+  script:
+    - |
+      ZERO_SHA="0000000000000000000000000000000000000000"
+      BASE_SHA="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+      CONFIG_ARG=""
+      if [ -f ".gitleaks.toml" ]; then
+        CONFIG_ARG="--config=.gitleaks.toml"
+      fi
+      if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "$ZERO_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+        LOG_OPTS="${BASE_SHA}..${CI_COMMIT_SHA}"
+      else
+        LOG_OPTS="-n 1 ${CI_COMMIT_SHA}"
+      fi
+      echo "Running mandatory Gitleaks diff scan (${LOG_OPTS})..."
+      if gitleaks git --help >/dev/null 2>&1; then
+        gitleaks git . $CONFIG_ARG --log-opts="$LOG_OPTS" --redact --no-banner --verbose
+      else
+        gitleaks detect --source=. $CONFIG_ARG --log-opts="$LOG_OPTS" --redact --no-banner --verbose
+      fi

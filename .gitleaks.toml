@@ -1,0 +1,30 @@
+title = "OTS QA Automation Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "telegram-bot-token"
+description = "Telegram Bot API Token"
+regex = '''\b[0-9]{8,10}:AA[A-Za-z0-9_-]{33}\b'''
+keywords = ["AA"]
+
+[[rules]]
+id = "signed-jwt-token"
+description = "Signed JSON Web Token (JWT) in source, fixtures, or reports"
+regex = '''\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\b'''
+keywords = ["eyJ"]
+
+[allowlist]
+description = "Ignore synthetic placeholders, unit-test mock tokens, and lockfile hashes"
+paths = [
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''(^|/)\.gitleaks\.toml$''',
+]
+regexes = [
+  '''REPLACE_ME''',
+  '''example\.invalid''',
+  '''<TOKEN_[A-Z0-9_]+>''',
+  '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.test\.signature''',
+]

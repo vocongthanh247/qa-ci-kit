@@ -3,6 +3,12 @@
 All notable changes to `@ots/qa-plane-bridge` (`qa-plane-bridge`) are documented in this file.
 Adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-02
+
+### Security
+- **Mandatory CI Secret Scanning Gate (`ci/security.gitlab-ci.yml` + `.gitleaks.toml`)**:
+  - Added blocking `secret-scan` job (`zricethezav/gitleaks:v8.24.0`, `allow_failure: false`, `--redact`) on both GitLab CI and GitHub Actions (gating `npm-publish` and `deploy-macmini`), plus optional early local `gitleaks` staged scanning in `.githooks/pre-commit`.
+
 ## [1.1.1] - 2026-12-02
 
 ### Added
