@@ -1,5 +1,17 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_TAG'
+
 stages:
   - validate
+  - publish
+  - deploy
+  - notify
 
 default:
   retry:
@@ -8,10 +20,119 @@ default:
       - runner_system_failure
       - stuck_or_timeout_failure
 
-verify:
+source-hygiene:
   stage: validate
-  image: node:22-bookworm-slim
+  image: python:3.12-slim
+  timeout: 3m
+  interruptible: true
   script:
     - python3 scripts/check_hygiene.py
+
+verify:
+  stage: validate
+  image: node:22-bookworm
+  timeout: 10m
+  interruptible: true
+  variables:
+    CI: "true"
+    npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+  script:
     - npm ci
     - npm run check
+
+npm-publish:
+  stage: publish
+  image: node:22-bookworm
+  timeout: 10m
+  needs:
+    - source-hygiene
+    - verify
+  variables:
+    CI: "true"
+    npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+  script:
+    - npm ci
+    - npm run build
+    - |
+      REGISTRY_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/"
+      AUTH_HOST="${REGISTRY_URL#http://}"
+      AUTH_HOST="${AUTH_HOST#https://}"
+      printf "@ots:registry=%s\n//%s:_authToken=%s\n" "$REGISTRY_URL" "$AUTH_HOST" "${CI_JOB_TOKEN}" > ~/.npmrc
+      npm publish --registry "$REGISTRY_URL"
+      rm -f ~/.npmrc
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/'
+
+deploy-macmini:
+  stage: deploy
+  tags:
+    - macmini
+  resource_group: qa-plane-bridge-macmini
+  timeout: 10m
+  needs:
+    - source-hygiene
+    - verify
+  script:
+    - export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    - TARGET_DIR="${QA_TRIAGE_BRIDGE_DIR:-/Users/Shared/qa-plane-bridge}"
+    - npm ci
+    - npm run check
+    - mkdir -p "$TARGET_DIR" /Users/Shared/qa-triage
+    - rsync -a --delete --exclude '.git' --exclude '.env*' "$CI_PROJECT_DIR/" "$TARGET_DIR/"
+    - |
+      PLIST="$HOME/Library/LaunchAgents/com.ots.qa-triage-hub.plist"
+      if [ -f "$PLIST" ]; then
+        launchctl kickstart -k "gui/$(id -u)/com.ots.qa-triage-hub" 2>/dev/null || {
+          launchctl unload "$PLIST" 2>/dev/null || true
+          launchctl load "$PLIST" 2>/dev/null || true
+        }
+      fi
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_TAG'
+
+telegram-success:
+  stage: notify
+  image: python:3.12-slim
+  timeout: 2m
+  when: on_success
+  variables:
+    TELEGRAM_CHAT_ID: "$TELEGRAM_CHAT_GITLAB_OTS_FLI"
+    TELEGRAM_THREAD_ID: "$TELEGRAM_THREAD_GITLAB_OTS_FLI"
+    TELEGRAM_STATUS: "SUCCESS"
+  script:
+    - python3 scripts/notify_telegram.py
+  rules:
+    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_GITLAB_OTS_FLI && $TELEGRAM_THREAD_GITLAB_OTS_FLI'
+      when: on_success
+    - when: never
+  allow_failure: true
+
+telegram-failure:
+  stage: notify
+  image: python:3.12-slim
+  timeout: 2m
+  when: on_failure
+  variables:
+    TELEGRAM_CHAT_ID: "$TELEGRAM_CHAT_GITLAB_OTS_FLI"
+    TELEGRAM_THREAD_ID: "$TELEGRAM_THREAD_GITLAB_OTS_FLI"
+    TELEGRAM_STATUS: "FAILED"
+  script:
+    - python3 scripts/notify_telegram.py
+  rules:
+    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_GITLAB_OTS_FLI && $TELEGRAM_THREAD_GITLAB_OTS_FLI'
+      when: on_failure
+    - when: never
+  allow_failure: true
