@@ -99,13 +99,12 @@ deploy-macmini:
     - |
       PLIST="$HOME/Library/LaunchAgents/com.ots.qa-triage-hub.plist"
       if [ -f "$PLIST" ]; then
-        launchctl kickstart -k "gui/$(id -u)/com.ots.qa-triage-hub" 2>/dev/null || {
-          launchctl unload "$PLIST" 2>/dev/null || true
-          launchctl load "$PLIST" 2>/dev/null || true
-        }
+        pkill -f "$TARGET_DIR/dist/cli.js serve" 2>/dev/null || true
+        launchctl kickstart -k "gui/$(id -u)/com.ots.qa-triage-hub" 2>/dev/null || true
       fi
   rules:
     - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_TAG'
 
 telegram-success:
