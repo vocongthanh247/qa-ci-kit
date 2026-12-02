@@ -229,6 +229,7 @@ def analyze_gitlab_pipeline() -> dict[str, object] | None:
                     portal_reports.append(
                         {
                             "portal": portal,
+                            "pipeline_id": pid,
                             "job_name": j_name,
                             "job_url": j_url,
                             "test_report_url": f"{p_web_url}/test_report" if p_web_url else "",
@@ -390,8 +391,9 @@ def build_gitlab_messages(ctx: dict[str, str], analysis: dict[str, object] | Non
         )
 
         report_links: list[str] = []
-        if public_report_base and ctx["pipeline_id"]:
-            allure_url = f"{public_report_base}/reports/{ctx['project']}/{portal}/{ctx['pipeline_id']}/"
+        rep_pid = str(rep.get("pipeline_id") or ctx["pipeline_id"])
+        if public_report_base and rep_pid:
+            allure_url = f"{public_report_base}/reports/{ctx['project']}/{portal}/{rep_pid}/"
             report_links.append(f'<a href="{html.escape(allure_url, quote=True)}">Allure Report</a>')
         elif rep["job_url"] and rep["allure_rel"]:
             artifact_url = f"{rep['job_url']}/artifacts/file/{rep['allure_rel']}"
