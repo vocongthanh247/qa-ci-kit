@@ -12,5 +12,6 @@ verify:
   stage: validate
   image: node:22-bookworm-slim
   script:
+    - python3 scripts/check_hygiene.py
     - npm ci
     - npm run check

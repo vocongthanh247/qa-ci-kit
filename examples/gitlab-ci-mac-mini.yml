@@ -26,7 +26,7 @@ mac-mini-api-test:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web"'
   script:
-    - cd api-ag270
+    - cd api-consumer
     - |
       if [ -n "${RETEST_TAG:-}" ]; then
         ./mvnw -B -ntp test -Dgroups="$RETEST_TAG"
@@ -36,7 +36,7 @@ mac-mini-api-test:
   artifacts:
     when: always
     paths:
-      - api-ag270/target/surefire-reports/
+      - api-consumer/target/surefire-reports/
 
 mac-mini-web-test:
   stage: test
@@ -47,7 +47,7 @@ mac-mini-web-test:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web"'
   script:
-    - cd ui-ag270/modules/web/ui-g-connect
+    - cd ui-consumer/modules/web/ui-g-connect
     - mkdir -p test-results
     - |
       if [ -n "${RETEST_TAG:-}" ]; then
@@ -58,7 +58,7 @@ mac-mini-web-test:
   artifacts:
     when: always
     paths:
-      - ui-ag270/modules/web/ui-g-connect/test-results/results.json
+      - ui-consumer/modules/web/ui-g-connect/test-results/results.json
 
 mac-mini-mobile-nightly:
   stage: test
@@ -68,12 +68,12 @@ mac-mini-mobile-nightly:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web" && $RUN_MOBILE == "true"'
   script:
-    - cd ui-ag270/modules/mobile/ui-cbcs
+    - cd ui-consumer/modules/mobile/ui-cbcs
     - ./mvnw -B -ntp test -Ddevice.screen.lockOnFinish=true
   artifacts:
     when: always
     paths:
-      - ui-ag270/modules/mobile/ui-cbcs/target/surefire-reports/
+      - ui-consumer/modules/mobile/ui-cbcs/target/surefire-reports/
 
 triage-and-notify-telegram:
   stage: triage

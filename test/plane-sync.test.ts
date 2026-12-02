@@ -258,6 +258,7 @@ test('full closed-loop sync: filters, overview, state transitions, links, bug de
       ['api-suite', 'mobile-suite'],
     );
     assert.ok(ctx.automationPolicy.requiredCategories.length >= 4);
+    assert.ok(ctx.automationPolicy.fliStepAndLocatorStandards.length >= 5);
     assert.ok(ctx.automationPolicy.nonAutomatableProtocol.blockerClassifications.length >= 3);
 
     const failingRuns: CanonicalTestRun[] = [

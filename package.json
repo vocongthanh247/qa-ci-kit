@@ -1,6 +1,6 @@
 {
   "name": "@ots/qa-plane-bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "AI-agnostic MCP server and CI/CD CLI bridging Plane with multi-surface QA automation (API, Web, Mobile).",
   "type": "module",
   "main": "dist/index.js",
@@ -15,6 +15,7 @@
     "examples"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath \"$(git rev-parse --show-toplevel)/.githooks\" 2>/dev/null || true",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src test",

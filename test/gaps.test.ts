@@ -67,8 +67,8 @@ test('recordAutomationGap persists central gaps JSON and Markdown checklist', ()
       acId: 'AC-01',
       surfaceKey: 'api-suite',
       category: 'NEEDS_TESTABILITY_HOOK',
-      summary: 'New AG270 user SSO first-time login',
-      reason: 'No staging API available to provision a brand-new AG270 user cleanly.',
+      summary: 'New Enterprise user SSO first-time login',
+      reason: 'No staging API available to provision a brand-new Enterprise user cleanly.',
       unblockRequest: 'Ask Dev for staging user-provisioning endpoint or dedicated resettable test account.',
       manualSteps: 'Create fresh account in TTCH admin, login ChatbotAI via SSO, verify default group.',
     });
@@ -106,7 +106,7 @@ test('recordAutomationGap persists central gaps JSON and Markdown checklist', ()
       acId: 'AC-01',
       surfaceKey: 'api-suite',
       category: 'NEEDS_TESTABILITY_HOOK',
-      summary: 'New AG270 user SSO first-time login',
+      summary: 'New Enterprise user SSO first-time login',
       reason: 'Staging account provisioning API added.',
       status: 'resolved',
     });

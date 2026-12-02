@@ -37,6 +37,7 @@ import type {
 
 export interface AutomationGenerationPolicy {
   requiredCategories: readonly string[];
+  fliStepAndLocatorStandards: readonly string[];
   crossSystemPatterns: readonly string[];
   missingContextProtocol: readonly string[];
   mcpContinuousImprovementRule: string;
@@ -53,7 +54,16 @@ export const DEFAULT_AUTOMATION_POLICY: AutomationGenerationPolicy = {
     'Validation & boundary inputs (empty, invalid format, max length, duplicate)',
     'Authentication & RBAC negative access (401/403, cross-role/cross-tenant denial)',
     'State mutation Before-Action-After & List-to-Detail consistency + cleanup',
+    'Cross-screen / cross-module relational data mapping (Source Screen/API A <-> Consumer Dropdown/Filter/Scope/KPI/Audit B: 1-1 active set equality, inactive/locked/deleted gating + IN_USE guard, RBAC/direction subsetting, and config/permission live effect across screens)',
     'Cross-system propagation & state machine transitions (beyond isolated CRUD)',
+  ],
+  fliStepAndLocatorStandards: [
+    'Vietnamese Step Comments (API + Web + Mobile): Every logical step inside every test/spec/@Test body MUST have a Vietnamese step comment right above it: // step N — "<mô tả hành động hoặc kỳ vọng tiếng Việt>".',
+    'Mandatory Reporter Steps (this.step): Every public action method in BasePage, BaseComponent, BaseScreen, and BaseMobileComponent MUST wrap its body in this.step("<hành động tiếng Việt>", ...) so HTML reports and traces read as a clear Vietnamese narrative.',
+    'Language Split: Identifiers (classes, methods, variables, types, constants) MUST be English; test.describe/test titles (with Case ID/AC prefix), file-level docblocks (scope, test-data strategy, known RED bugs), this.step(...), and comments MUST be Vietnamese.',
+    'FLI 4-Tier Locator Ladder & Zero Inline Selectors: Keep all locators inside Page/Screen/Component classes (never raw page.locator/getBy* in specs). Resolve strictly from live DOM/UI tree (1: data-testid/accessibilityId -> 2: ARIA role/label/placeholder -> 3: stable semantic id/attr -> 4: visible text/structural CSS/XPath ONLY with Vietnamese rationale comment; NEVER anchor on personal email/name). Use LOCATOR-TBD, TESTID-ĐỀ-NGHỊ, DATA-TBD, ENDPOINT-TBD markers when blocked.',
+    'Record Ownership & In-App Click Navigation: Update/Delete/Mutate tests MUST create their own unique record BEFORE step 1 (never mutate shared positional firstRow or admin accounts) and clean up idempotently in finally. Navigate inside the app via real UI clicks after initial entry.',
+    'Exhaustive A-Z Completion: Never stop at partial smoke coverage when asked to automate a module or application — complete all tabs, KPI cards, filters, modals, row actions, validations, RBAC boundaries, and List <-> Detail consistency checks.',
   ],
   crossSystemPatterns: [
     'Pattern 1 (A -> B -> C via API): Execute multi-system backend chains end-to-end via API workflows with bounded polling (never fixed sleep), idempotency checks, and teardown cleanup.',

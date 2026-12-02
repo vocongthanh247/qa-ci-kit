@@ -26,7 +26,7 @@
     "incident": {
       "upstream": "Command Center Web Portal (API)",
       "downstream": "Field Mobile App (UI)",
-      "seedRef": "api-ag270/src/test/java/vn/ots/qc/api/ag270/workflows/cbcs_ttch/tests/TrafficViolationCoordinationWorkflowApiTest.java",
+      "seedRef": "api-consumer/src/test/java/vn/ots/qc/api/consumer/workflows/cbcs_ttch/tests/TrafficViolationCoordinationWorkflowApiTest.java",
       "states": ["NEW", "ASSIGNED", "IN_PROGRESS", "REJECTED", "DONE"],
       "notes": "Seed via upstream API, verify on mobile UI, then assert reverse sync via API."
     }
@@ -35,7 +35,7 @@
     "api-suite": {
       "type": "api",
       "framework": "framework-api",
-      "root": "api-ag270",
+      "root": "api-consumer",
       "rules": [".agents/rules/api-testing-standards.md"],
       "verifyCmd": "./mvnw -B -ntp test-compile",
       "runCmd": "./mvnw -B -ntp test -Dgroups={tag}",
@@ -45,8 +45,8 @@
     "web-gconnect": {
       "type": "web",
       "framework": "playwright-ts",
-      "root": "ui-ag270/modules/web/ui-g-connect",
-      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "root": "ui-consumer/modules/web/ui-g-connect",
+      "rules": [".agents/rules/ui-testing-standards.md"],
       "verifyCmd": "npm run typecheck",
       "runCmd": "npx playwright test --grep {tag}",
       "reportFormat": "playwright-json",
@@ -55,8 +55,8 @@
     "web-chatbox": {
       "type": "web",
       "framework": "playwright-ts",
-      "root": "ui-ag270/modules/web/ui-chatbox",
-      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "root": "ui-consumer/modules/web/ui-chatbox",
+      "rules": [".agents/rules/ui-testing-standards.md"],
       "verifyCmd": "npm run typecheck",
       "runCmd": "npx playwright test --grep {tag}",
       "reportFormat": "playwright-json",
@@ -65,8 +65,8 @@
     "mobile-cbcs": {
       "type": "mobile",
       "framework": "appium-java",
-      "root": "ui-ag270/modules/mobile/ui-cbcs",
-      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "root": "ui-consumer/modules/mobile/ui-cbcs",
+      "rules": [".agents/rules/ui-testing-standards.md"],
       "verifyCmd": "./mvnw -B -ntp test-compile",
       "runCmd": "./mvnw -B -ntp test -Dcucumber.filter.tags={tag}",
       "reportFormat": "junit-xml",
@@ -76,7 +76,7 @@
       "type": "mobile",
       "framework": "mobilewright-ts",
       "root": "mobile-playwright-consumer",
-      "rules": [".agents/rules/ui-mobile-testing-standards.md"],
+      "rules": [".agents/rules/ui-testing-standards.md"],
       "verifyCmd": "npm run typecheck && npm run lint",
       "runCmd": "npx playwright test --grep {tag}",
       "reportFormat": "playwright-json",
