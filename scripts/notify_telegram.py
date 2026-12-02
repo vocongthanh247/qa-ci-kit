@@ -399,10 +399,6 @@ def build_gitlab_messages(ctx: dict[str, str], analysis: dict[str, object] | Non
             artifact_url = f"{rep['job_url']}/artifacts/file/{rep['allure_rel']}"
             report_links.append(f'<a href="{html.escape(artifact_url, quote=True)}">Allure Artifact</a>')
 
-        if rep["test_report_url"]:
-            report_links.append(
-                f'<a href="{html.escape(str(rep["test_report_url"]), quote=True)}">GitLab Tests</a>'
-            )
         if rep["job_url"]:
             report_links.append(
                 f'<a href="{html.escape(str(rep["job_url"]), quote=True)}">Job Log</a>'
@@ -412,11 +408,15 @@ def build_gitlab_messages(ctx: dict[str, str], analysis: dict[str, object] | Non
         messages.append((project_thread, "\n".join(lines)))
 
     if not messages:
-        lines = _header_lines(
-            f"{ctx['icon']} <b>{html.escape(ctx['label'])}</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
-            ctx,
-        )
-        messages.append((project_thread, "\n".join(lines)))
+        if raw_status in ("FAILED", "FAILURE"):
+            title = f"❌ <b>CI FAILED</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})"
+            target = ci_fail_thread
+        else:
+            title = f"✅ <b>CI PASSED</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})"
+            target = project_thread
+        lines = _header_lines(title, ctx)
+        lines.append("<i>No module test suites affected; all CI validation gates passed.</i>")
+        messages.append((target, "\n".join(lines)))
 
     return messages
 
