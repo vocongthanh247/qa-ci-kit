@@ -235,3 +235,26 @@ test('Bug Triage Hub clusters shared root-cause failures and renders work item c
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('startTriageServer serves per-portal Allure HTML under /reports/ and blocks path traversal', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-triage-reports-'));
+  const storePath = path.join(tempDir, 'triage-store.json');
+  const reportDir = path.join(tempDir, 'reports', 'ui-ag270', 'ui-chatbox', '130720');
+  fs.mkdirSync(reportDir, { recursive: true });
+  fs.writeFileSync(path.join(reportDir, 'index.html'), '<html><body>Allure OK</body></html>');
+  fs.writeFileSync(storePath, JSON.stringify({ entries: {} }));
+
+  const { server, url } = await startTriageServer(storePath, 0, '127.0.0.1');
+  try {
+    const okRes = await fetch(`${url}/reports/ui-ag270/ui-chatbox/130720/`);
+    assert.equal(okRes.status, 200);
+    assert.match(okRes.headers.get('content-type') ?? '', /text\/html/);
+    assert.match(await okRes.text(), /Allure OK/);
+
+    const traversalRes = await fetch(`${url}/reports/..%2Ftriage-store.json`);
+    assert.equal(traversalRes.status, 403);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

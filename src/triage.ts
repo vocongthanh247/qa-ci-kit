@@ -632,6 +632,57 @@ function verifySecret(expected: string, provided: string): boolean {
  * đánh dấu [x] đã log kèm mã Bug Plane và lưu thẳng xuống triage-store.json.
  * Nếu cung cấp `secret` (từ QA_TRIAGE_SECRET), mọi thao tác ghi POST bắt buộc gửi header X-Triage-Secret.
  */
+const STATIC_REPORT_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function tryServeStaticReport(
+  urlPath: string,
+  reportsRoot: string,
+  res: http.ServerResponse,
+): boolean {
+  if (!urlPath.startsWith('/reports/')) return false;
+
+  const rawSubPath = decodeURIComponent(urlPath.slice('/reports/'.length));
+  const resolvedRoot = path.resolve(reportsRoot);
+  const candidate = path.resolve(resolvedRoot, rawSubPath);
+  if (candidate !== resolvedRoot && !candidate.startsWith(`${resolvedRoot}${path.sep}`)) {
+    res.statusCode = 403;
+    res.end('Forbidden');
+    return true;
+  }
+
+  let filePath = candidate;
+  if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+    if (!urlPath.endsWith('/')) {
+      res.statusCode = 302;
+      res.setHeader('Location', `${urlPath}/`);
+      res.end();
+      return true;
+    }
+    filePath = path.join(filePath, 'index.html');
+  }
+
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return false;
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  res.setHeader('Content-Type', STATIC_REPORT_MIME[ext] ?? 'application/octet-stream');
+  res.end(fs.readFileSync(filePath));
+  return true;
+}
+
 export function startTriageServer(
   storePath: string,
   port = 8090,
@@ -725,6 +776,12 @@ export function startTriageServer(
             res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
           }
         });
+        return;
+      }
+
+      const reportsRoot =
+        process.env.QA_TRIAGE_REPORTS_DIR?.trim() || path.join(path.dirname(storePath), 'reports');
+      if (method === 'GET' && tryServeStaticReport(urlPath, reportsRoot, res)) {
         return;
       }
 

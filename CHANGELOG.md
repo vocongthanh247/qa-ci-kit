@@ -3,6 +3,11 @@
 All notable changes to `@ots/qa-plane-bridge` (`qa-plane-bridge`) are documented in this file.
 Adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-02
+
+### Added
+- **Separate Reporting Portal (`/reports/<project>/<portal>/<run_id>/`) in `startTriageServer` (`src/triage.ts`)**: Serves per-portal Allure HTML reports directly from `$QA_TRIAGE_REPORTS_DIR` (or `<storeDir>/reports`) on the shared Hub port with path-traversal protection.
+
 ## [1.3.0] - 2026-12-02
 
 ### Added

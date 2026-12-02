@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Send a unified, international-standard CI/CD notification to Telegram.
+"""Send separated CI/CD technical alerts and per-portal test reports to Telegram.
 
-Supports both GitLab CI and GitHub Actions with an identical message layout:
-  <icon> CI <STATUS> · <repo> (<Platform>)
-  Branch: <branch>
-  Commit: <short-sha> — <commit subject>
-  Author: <actor>
-  Link: View pipeline
+On GitLab CI, notifications are split cleanly into two independent channels:
+  1. CI Failures (`TELEGRAM_THREAD_CI_FAILURES`): sent ONLY when a pipeline fails due to
+     security gates, source standards, build/dependency errors, environment/setup aborts,
+     or runner/target infrastructure failures. Pure test-case failures do NOT trigger this.
+  2. Test Report (`TELEGRAM_THREAD_GITLAB_OTS_FLI`): sent per portal/surface independently
+     (never aggregated across portals) with Pass/Fail/Skipped counts and direct links to
+     the centralized Allure portal (`$QA_TRIAGE_PUBLIC_URL/reports/<project>/<portal>/<id>/`)
+     and GitLab Test Report.
 """
 
 from __future__ import annotations
@@ -28,11 +30,6 @@ STATUS_MAP = {
     "CANCELED": ("⚠️", "CI CANCELLED"),
 }
 
-
-# --------------------------------------------------------------------------------------
-# Failure analysis: separates "test cases are red" from "pipeline broke for another reason".
-# Every network call is best-effort; any error falls back to the plain notification.
-# --------------------------------------------------------------------------------------
 INFRA_REASONS = {
     "runner_system_failure",
     "stuck_or_timeout_failure",
@@ -42,15 +39,15 @@ INFRA_REASONS = {
     "api_failure",
 }
 CATEGORY_LABELS = {
-    "security": "\U0001f510 Security gate",
-    "standards": "\U0001f9f9 Source standards",
-    "build": "\U0001f4e6 Build / dependencies",
-    "env": "\U0001f50c Test environment / config",
-    "tests": "\U0001f9ea Test cases",
-    "infra": "\U0001f3d7\ufe0f Runner / target infra",
-    "unknown": "\u2753 Unclassified",
+    "security": "🔐 Security gate",
+    "standards": "🧹 Source standards",
+    "build": "📦 Build / dependencies",
+    "env": "🔌 Test environment / setup",
+    "tests": "🧪 Test cases",
+    "infra": "🏗️ Runner / target infra",
+    "unknown": "❓ Unclassified",
 }
-CATEGORY_ORDER = ["security", "standards", "build", "env", "tests", "infra", "unknown"]
+CI_FAILURE_CATEGORIES = ["security", "standards", "build", "env", "infra", "unknown"]
 SECURITY_JOB_RE = re.compile(r"secret[-_ ]?(scan|detection)|sast|gitleaks", re.I)
 STANDARDS_RE = re.compile(
     r"Consumer automation standards check failed|Repository hygiene|check_hygiene|\[no-[a-z-]+\]|"
@@ -58,8 +55,8 @@ STANDARDS_RE = re.compile(
     re.I,
 )
 BUILD_RE = re.compile(
-    r"npm ERR!|npm error|ERESOLVE|E401|Could not resolve dependencies|COMPILATION ERROR|"
-    r"error TS\d+|Cannot find module|BUILD FAILURE|Failed to execute goal.*(compile|resolve)",
+    r"npm ERR!|npm error|ERESOLVE|E401|ETARGET|No matching version found|Could not resolve dependencies|"
+    r"COMPILATION ERROR|error TS\d+|Cannot find module|BUILD FAILURE|Failed to execute goal.*(compile|resolve)",
     re.I,
 )
 INFRA_TRACE_RE = re.compile(
@@ -78,7 +75,19 @@ MVN_TESTS_RE = re.compile(r"Tests run: (\d+), Failures: (\d+), Errors: (\d+), Sk
 ANSI_PREFIX_RE = re.compile(r"^\S+Z \d{2}[OE][+ ]?", re.M)
 
 
-def classify_job(name: str, failure_reason: str, trace: str) -> tuple[str, str]:
+def normalize_portal_name(job_name: str) -> str:
+    """Map a CI verify job name (e.g. `ui-chatbox-verify`) to its portal/surface slug."""
+    if job_name.endswith("-verify"):
+        return job_name[: -len("-verify")]
+    return job_name
+
+
+def classify_job(
+    name: str,
+    failure_reason: str,
+    trace: str,
+    suite: dict[str, int] | None = None,
+) -> tuple[str, str]:
     """Return (category, short detail) for one failed job."""
     clean = ANSI_PREFIX_RE.sub("", trace)
     if SECURITY_JOB_RE.search(name):
@@ -90,13 +99,22 @@ def classify_job(name: str, failure_reason: str, trace: str) -> tuple[str, str]:
         return "standards", f"{match.group(1)} at {match.group(2)}" if match else "standards check failed"
     if BUILD_RE.search(clean) and not PW_FAILED_RE.search(clean):
         return "build", "dependency/compile error before tests ran"
-    failed = PW_FAILED_RE.search(clean)
-    passed = PW_PASSED_RE.search(clean)
-    if failed:
-        detail = f"{failed.group(1)} failed / {passed.group(1) if passed else '0'} passed"
-        env_hits = len(ENV_RE.findall(clean))
-        if env_hits:
-            return "tests", detail + f" (incl. credential/config errors: {env_hits} log hits)"
+
+    if suite:
+        success = int(suite.get("success_count", 0))
+        skipped = int(suite.get("skipped_count", 0))
+        failed = int(suite.get("failed_count", 0)) + int(suite.get("error_count", 0))
+        if success == 0 and skipped > 0 and failed > 0:
+            if "NAVIGATION_TIMEOUT_AFTER_RELOADS" in clean:
+                return "env", f"setup aborted ({skipped} skipped) — target page/URL unreachable"
+            if ENV_RE.search(clean):
+                return "env", f"setup aborted ({skipped} skipped) — missing/invalid config or credentials"
+            return "env", f"setup aborted before business tests ran ({skipped} skipped)"
+
+    pw_failed = PW_FAILED_RE.search(clean)
+    pw_passed = PW_PASSED_RE.search(clean)
+    if pw_failed:
+        detail = f"{pw_failed.group(1)} failed / {pw_passed.group(1) if pw_passed else '0'} passed"
         return "tests", detail
     mvn = MVN_TESTS_RE.findall(clean)
     if mvn:
@@ -157,95 +175,76 @@ def analyze_gitlab_pipeline() -> dict[str, object] | None:
             if child.get("id"):
                 pipelines.append((str(child["id"]), child.get("web_url") or parent_web_url))
 
-        causes: dict[str, list[str]] = {}
-        totals = {"count": 0, "success": 0, "failed": 0, "skipped": 0, "error": 0}
-        test_report_urls: list[str] = []
-        reports: list[tuple[str, str, str | None]] = []
+        ci_failures: dict[str, list[tuple[str, str, str]]] = {}
+        portal_reports: list[dict[str, object]] = []
+
         for pid, p_web_url in pipelines:
             jobs = _api_get(f"{base}/pipelines/{pid}/jobs?per_page=100", header)
+            suites_by_job_id: dict[int, dict[str, int]] = {}
+            suites_by_name: dict[str, dict[str, int]] = {}
             try:
-                summary = _api_get(f"{base}/pipelines/{pid}/test_report_summary", header)["total"]
-                p_count = int(summary.get("count", 0))
-                if p_count > 0 and p_web_url:
-                    test_report_urls.append(f"{p_web_url}/test_report")
-                for key in totals:
-                    totals[key] += int(summary.get(key, 0))
+                summary = _api_get(f"{base}/pipelines/{pid}/test_report_summary", header)
+                for s in summary.get("test_suites", []):
+                    suites_by_name[s.get("name", "")] = s
+                    for bid in s.get("build_ids", []):
+                        suites_by_job_id[int(bid)] = s
             except Exception:  # noqa: BLE001 - summary is optional
                 pass
+
             for job in jobs:
+                j_id = int(job["id"])
                 j_name = job.get("name", "")
+                j_url = job.get("web_url", "")
+                status = job.get("status", "")
+                if status in ("created", "pending", "running", "skipped", "canceled", "manual"):
+                    continue
+
+                suite = suites_by_job_id.get(j_id) or suites_by_name.get(j_name)
                 has_archive = any(
                     (artifact.get("file_type") in {"archive"}) for artifact in job.get("artifacts", [])
                 )
                 is_verify_job = j_name.endswith("-verify") or j_name == "test"
                 trace = ""
-                if job.get("status") == "failed" or (has_archive and is_verify_job):
+                if status == "failed" or (has_archive and is_verify_job):
                     try:
-                        trace = _api_get(f"{base}/jobs/{job['id']}/trace", header, as_text=True)[-60000:]
+                        trace = _api_get(f"{base}/jobs/{j_id}/trace", header, as_text=True)[-60000:]
                     except Exception:  # noqa: BLE001
                         trace = ""
-                if job.get("status") == "failed":
+
+                category = ""
+                detail = ""
+                if status == "failed":
                     category, detail = classify_job(
-                        j_name, job.get("failure_reason", "") or "", trace
+                        j_name, job.get("failure_reason", "") or "", trace, suite=suite
                     )
-                    causes.setdefault(category, []).append(f"{j_name}: {detail}")
-                if has_archive and is_verify_job:
+                    if category != "tests":
+                        ci_failures.setdefault(category, []).append((j_name, detail, j_url))
+
+                if is_verify_job and suite and int(suite.get("total_count", 0)) > 0:
+                    if category == "env":
+                        continue
+                    portal = normalize_portal_name(j_name)
                     allure_match = re.search(r"(\S*allure-report)/:\s+found\s+\d+", trace)
                     allure_rel = f"{allure_match.group(1)}/index.html" if allure_match else None
-                    reports.append((j_name, job.get("web_url", ""), allure_rel))
-        return {
-            "causes": causes,
-            "totals": totals,
-            "test_report_urls": test_report_urls,
-            "reports": reports,
-        }
+                    portal_reports.append(
+                        {
+                            "portal": portal,
+                            "job_name": j_name,
+                            "job_url": j_url,
+                            "test_report_url": f"{p_web_url}/test_report" if p_web_url else "",
+                            "allure_rel": allure_rel,
+                            "success": int(suite.get("success_count", 0)),
+                            "failed": int(suite.get("failed_count", 0)) + int(suite.get("error_count", 0)),
+                            "skipped": int(suite.get("skipped_count", 0)),
+                            "total": int(suite.get("total_count", 0)),
+                            "duration_s": round(float(suite.get("total_time", 0.0)), 1),
+                        }
+                    )
+
+        return {"ci_failures": ci_failures, "portal_reports": portal_reports}
     except Exception as error:  # noqa: BLE001 - never block the notification
         print(f"Failure analysis skipped: {error}")
         return None
-
-
-def render_analysis(analysis: dict[str, object] | None, pipeline_url: str) -> list[str]:
-    if not analysis:
-        return []
-    lines: list[str] = []
-    causes: dict[str, list[str]] = analysis["causes"]  # type: ignore[assignment]
-    totals: dict[str, int] = analysis["totals"]  # type: ignore[assignment]
-    test_report_urls: list[str] = analysis["test_report_urls"]  # type: ignore[assignment]
-    if causes:
-        only_tests = set(causes) <= {"tests"}
-        has_tests = "tests" in causes
-        if only_tests:
-            lines.append("<b>Root cause:</b> 🧪 Test Case Failure (Script / Product Bug) — CI Gates &amp; Deps OK")
-        elif not has_tests:
-            lines.append("<b>Root cause:</b> ⚙️ Pipeline / Gate Failure (Not a Test Case Failure)")
-        else:
-            lines.append("<b>Root cause:</b> ⚠️ Mixed Failure (Pipeline Gate + Test Cases)")
-        lines.append("<b>Breakdown:</b>")
-        for category in CATEGORY_ORDER:
-            for entry in causes.get(category, []):
-                lines.append(f"• {CATEGORY_LABELS[category]} — <code>{html.escape(entry[:120])}</code>")
-    if totals["count"]:
-        lines.append(
-            f"<b>Tests:</b> ✅ {totals['success']} · ❌ {totals['failed'] + totals['error']} · "
-            f"⏭ {totals['skipped']} · total {totals['count']}"
-        )
-    links: list[str] = []
-    target_test_reports = test_report_urls or ([f"{pipeline_url}/test_report"] if totals["count"] and pipeline_url else [])
-    for idx, tr_url in enumerate(target_test_reports):
-        label = "Test report (Pass/Fail)" if idx == 0 else f"Test report #{idx + 1}"
-        links.append(f'<a href="{html.escape(tr_url, quote=True)}">{label}</a>')
-    for name, job_url, allure_rel in analysis["reports"]:  # type: ignore[union-attr]
-        if job_url:
-            if allure_rel:
-                links.append(
-                    f'<a href="{html.escape(job_url + "/artifacts/file/" + allure_rel, quote=True)}">Allure HTML ({html.escape(name)})</a>'
-                )
-            links.append(
-                f'<a href="{html.escape(job_url + "/artifacts/browse", quote=True)}">Artifacts ({html.escape(name)})</a>'
-            )
-    if links:
-        lines.append("<b>Reports:</b> " + " · ".join(links))
-    return lines
 
 
 def resolve_context() -> dict[str, str]:
@@ -283,42 +282,32 @@ def resolve_context() -> dict[str, str]:
         "commit_title": commit_title[:72],
         "author": author,
         "url": url,
+        "pipeline_id": os.getenv("CI_PIPELINE_ID", "").strip(),
     }
 
 
-def main() -> None:
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    thread_id = os.getenv("TELEGRAM_THREAD_ID", "").strip()
-
-    if not token or not chat_id:
-        print("Telegram credentials not configured; skipping notification.")
-        return
-
-    ctx = resolve_context()
+def _header_lines(title_line: str, ctx: dict[str, str]) -> list[str]:
     commit_line = f"<code>{html.escape(ctx['commit_sha'])}</code>"
     if ctx["commit_title"]:
         commit_line += f" — {html.escape(ctx['commit_title'])}"
-
     link_html = (
         f'<a href="{html.escape(ctx["url"], quote=True)}">View pipeline</a>'
         if ctx["url"]
         else "Unavailable"
     )
-
-    lines = [
-        f"{ctx['icon']} <b>{html.escape(ctx['label'])}</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
+    return [
+        title_line,
         f"<b>Branch:</b> <code>{html.escape(ctx['branch'])}</code>",
         f"<b>Commit:</b> {commit_line}",
         f"<b>Author:</b> <code>{html.escape(ctx['author'])}</code>",
-        f"<b>Link:</b> {link_html}",
+        f"<b>Pipeline:</b> {link_html}",
     ]
-    if ctx["platform"] == "GitLab":
-        lines.extend(render_analysis(analyze_gitlab_pipeline(), ctx["url"]))
 
+
+def _send_telegram(token: str, chat_id: str, thread_id: str, text: str) -> None:
     body: dict[str, object] = {
         "chat_id": chat_id,
-        "text": "\n".join(lines),
+        "text": text,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
@@ -341,6 +330,118 @@ def main() -> None:
         raise SystemExit(f"Could not reach Telegram API: {error.reason}") from None
     if not result.get("ok"):
         raise SystemExit("Telegram API rejected the notification")
+
+
+def build_gitlab_messages(ctx: dict[str, str], analysis: dict[str, object] | None) -> list[tuple[str, str]]:
+    """Return list of `(thread_id, html_message)` separated into CI Failures vs Per-Portal Test Reports."""
+    project_thread = (
+        os.getenv("TELEGRAM_THREAD_GITLAB_OTS_FLI", "").strip()
+        or os.getenv("TELEGRAM_THREAD_ID", "").strip()
+    )
+    ci_fail_thread = os.getenv("TELEGRAM_THREAD_CI_FAILURES", "").strip() or project_thread
+    public_report_base = os.getenv("QA_TRIAGE_PUBLIC_URL", "").strip().rstrip("/")
+    raw_status = os.getenv("TELEGRAM_STATUS", "UNKNOWN").strip().upper()
+
+    if not analysis:
+        target = ci_fail_thread if raw_status in ("FAILED", "FAILURE") else project_thread
+        lines = _header_lines(
+            f"{ctx['icon']} <b>{html.escape(ctx['label'])}</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
+            ctx,
+        )
+        return [(target, "\n".join(lines))]
+
+    ci_failures: dict[str, list[tuple[str, str, str]]] = analysis["ci_failures"]  # type: ignore[assignment]
+    portal_reports: list[dict[str, object]] = analysis["portal_reports"]  # type: ignore[assignment]
+    messages: list[tuple[str, str]] = []
+
+    if ci_failures:
+        lines = _header_lines(
+            f"❌ <b>CI FAILED</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
+            ctx,
+        )
+        lines.append("<b>Cause (Pipeline / Gate / Env):</b>")
+        for category in CI_FAILURE_CATEGORIES:
+            for job_name, detail, job_url in ci_failures.get(category, []):
+                label = CATEGORY_LABELS[category]
+                job_link = (
+                    f'<a href="{html.escape(job_url, quote=True)}">{html.escape(job_name)}</a>'
+                    if job_url
+                    else f"<code>{html.escape(job_name)}</code>"
+                )
+                lines.append(f"• {label} · {job_link}: <code>{html.escape(detail[:110])}</code>")
+        messages.append((ci_fail_thread, "\n".join(lines)))
+
+    for rep in portal_reports:
+        portal = str(rep["portal"])
+        failed_cnt = int(rep["failed"])  # type: ignore[arg-type]
+        success_cnt = int(rep["success"])  # type: ignore[arg-type]
+        skipped_cnt = int(rep["skipped"])  # type: ignore[arg-type]
+        total_cnt = int(rep["total"])  # type: ignore[arg-type]
+        duration_s = rep["duration_s"]
+        badge = "✅" if failed_cnt == 0 else "🧪"
+        status_text = "ALL PASSED" if failed_cnt == 0 else f"{failed_cnt} FAILED"
+
+        lines = _header_lines(
+            f"{badge} <b>TEST REPORT · {html.escape(portal)}</b> (<code>{html.escape(status_text)}</code>)",
+            ctx,
+        )
+        lines.append(
+            f"<b>Summary:</b> ✅ {success_cnt} · ❌ {failed_cnt} · ⏭ {skipped_cnt} · total {total_cnt} ({duration_s}s)"
+        )
+
+        report_links: list[str] = []
+        if public_report_base and ctx["pipeline_id"]:
+            allure_url = f"{public_report_base}/reports/{ctx['project']}/{portal}/{ctx['pipeline_id']}/"
+            report_links.append(f'<a href="{html.escape(allure_url, quote=True)}">Allure Report</a>')
+        elif rep["job_url"] and rep["allure_rel"]:
+            artifact_url = f"{rep['job_url']}/artifacts/file/{rep['allure_rel']}"
+            report_links.append(f'<a href="{html.escape(artifact_url, quote=True)}">Allure Artifact</a>')
+
+        if rep["test_report_url"]:
+            report_links.append(
+                f'<a href="{html.escape(str(rep["test_report_url"]), quote=True)}">GitLab Tests</a>'
+            )
+        if rep["job_url"]:
+            report_links.append(
+                f'<a href="{html.escape(str(rep["job_url"]), quote=True)}">Job Log</a>'
+            )
+        if report_links:
+            lines.append("<b>Reports:</b> " + " · ".join(report_links))
+        messages.append((project_thread, "\n".join(lines)))
+
+    if not messages:
+        lines = _header_lines(
+            f"{ctx['icon']} <b>{html.escape(ctx['label'])}</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
+            ctx,
+        )
+        messages.append((project_thread, "\n".join(lines)))
+
+    return messages
+
+
+def main() -> None:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID", "") or os.getenv("TELEGRAM_CHAT_GITLAB_OTS_FLI", "")).strip()
+
+    if not token or not chat_id:
+        print("Telegram credentials not configured; skipping notification.")
+        return
+
+    ctx = resolve_context()
+    if ctx["platform"] == "GitLab":
+        analysis = analyze_gitlab_pipeline()
+        messages = build_gitlab_messages(ctx, analysis)
+        for thread_id, text in messages:
+            _send_telegram(token, chat_id, thread_id, text)
+        print(f"Telegram notification sent ({len(messages)} message(s)).")
+        return
+
+    thread_id = os.getenv("TELEGRAM_THREAD_ID", "").strip()
+    lines = _header_lines(
+        f"{ctx['icon']} <b>{html.escape(ctx['label'])}</b> · <code>{html.escape(ctx['project'])}</code> ({ctx['platform']})",
+        ctx,
+    )
+    _send_telegram(token, chat_id, thread_id, "\n".join(lines))
     print("Telegram notification sent.")
 
 
