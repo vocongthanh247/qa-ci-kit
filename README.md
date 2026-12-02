@@ -78,7 +78,7 @@ bash deploy/mac-mini/install-launchd.sh --uninstall
 Mở trình duyệt tại `http://<MAC_MINI_IP>:8090` để xem lỗi mới, bấm **Copy Bug for Plane** và tick **`✓ Mark [x] Logged`**.
 
 ### B. Tích hợp GitLab CI (Merge Request + Nightly Schedule + Retest Tag)
-Xem mẫu đầy đủ tại [examples/gitlab-ci-mac-mini.yml](examples/gitlab-ci-mac-mini.yml).
+Xem mẫu đầy đủ tại [examples/gitlab-ci-mac-mini.yml](examples/gitlab-ci-mac-mini.yml). Bản thân repository `qa-plane-bridge` trên GitLab (`qc-quality-control/qa-plane-bridge`) cũng đã cấu hình sẵn job `deploy-macmini` (`tags: [macmini]`) để tự động đồng bộ `/Users/Shared/qa-plane-bridge`, khởi động lại dịch vụ nền `launchd` và gửi thông báo Telegram khi có cập nhật trên nhánh `develop` hoặc tag `vX.Y.Z`.
 
 ```bash
 # Gom kết quả đa bề mặt vào Bug Triage Hub và bắn 1 tin Telegram duy nhất
