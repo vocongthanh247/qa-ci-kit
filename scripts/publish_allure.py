@@ -3,7 +3,7 @@
 
 Usage:
   python3 /Users/Shared/qa-ci-kit/scripts/publish_allure.py \
-      --results allure-results --output allure-report --surface portal-gconnect
+      --results allure-results --output allure-report --surface portal-admin
   python3 /Users/Shared/qa-ci-kit/scripts/publish_allure.py --rebuild-index-only
 """
 from __future__ import annotations
@@ -296,10 +296,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Publish Allure 3 report and refresh QA Report Hub index.")
     parser.add_argument("--results", default="allure-results", help="Path to allure-results directory")
     parser.add_argument("--output", default="allure-report", help="Path to output allure-report directory")
-    parser.add_argument("--surface", default="", help="Portal/module surface name (e.g. portal-gconnect, ui-chatbox)")
+    parser.add_argument("--surface", default="", help="Portal/module surface name (e.g. portal-admin, ui-portal)")
     parser.add_argument("--project", default=os.getenv("CI_PROJECT_NAME", "local"), help="Project name")
     parser.add_argument("--pipeline-id", default=os.getenv("CI_PIPELINE_ID", "local"), help="Pipeline ID")
-    parser.add_argument("--data-dir", default=os.getenv("QA_TRIAGE_DATA_DIR", "/Users/Shared/qa-triage"), help="Shared reports root")
+    parser.add_argument("--data-dir", default=os.getenv("QA_REPORT_DATA_DIR", "/Users/Shared/qa-reports"), help="Shared reports root")
     parser.add_argument("--base-url", default="", help="Optional target base URL for environment badge")
     parser.add_argument("--keep", type=int, default=20, help="Number of historical runs to keep per surface")
     parser.add_argument("--rebuild-index-only", action="store_true", help="Only rebuild index.html")

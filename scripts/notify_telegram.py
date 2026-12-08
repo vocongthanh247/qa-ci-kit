@@ -76,7 +76,7 @@ ANSI_PREFIX_RE = re.compile(r"^\S+Z \d{2}[OE][+ ]?", re.M)
 
 
 def normalize_portal_name(job_name: str) -> str:
-    """Map a CI verify job name (e.g. `ui-chatbox-verify`) to its portal/surface slug."""
+    """Map a CI verify job name (e.g. `ui-portal-verify`) to its portal/surface slug."""
     if job_name.endswith("-verify"):
         return job_name[: -len("-verify")]
     return job_name
@@ -363,7 +363,7 @@ def build_gitlab_messages(ctx: dict[str, str], analysis: dict[str, object] | Non
         or os.getenv("TELEGRAM_THREAD_ID", "").strip()
     )
     ci_fail_thread = os.getenv("TELEGRAM_THREAD_CI_FAILURES", "").strip() or project_thread
-    public_report_base = os.getenv("QA_TRIAGE_PUBLIC_URL", "").strip().rstrip("/")
+    public_report_base = os.getenv("QA_REPORT_PUBLIC_URL", "").strip().rstrip("/")
     raw_status = os.getenv("TELEGRAM_STATUS", "UNKNOWN").strip().upper()
 
     if not analysis:

@@ -44,7 +44,7 @@ deploy-macmini:
   script:
     - export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
     - TARGET_DIR="${QA_CI_KIT_DIR:-/Users/Shared/qa-ci-kit}"
-    - DATA_DIR="${QA_TRIAGE_DATA_DIR:-/Users/Shared/qa-triage}"
+    - DATA_DIR="${QA_REPORT_DATA_DIR:-/Users/Shared/qa-reports}"
     - mkdir -p "$TARGET_DIR" "$DATA_DIR/reports"
     - rsync -a --delete --exclude '.git' --exclude '.env*' "$CI_PROJECT_DIR/" "$TARGET_DIR/"
     - chmod +x "$TARGET_DIR/scripts/ensure-allure-server.sh" "$TARGET_DIR/scripts/publish_allure.py" "$TARGET_DIR/scripts/notify_telegram.py"
