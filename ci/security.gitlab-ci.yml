@@ -6,10 +6,10 @@
 #   - Scans ONLY the commit diff range of the MR/push (never full history on every commit;
 #     run a full-history audit once on initial onboarding or rule overhaul).
 #
-# Consumer usage (inherits exact versioned gate from Framework tag):
+# Consumer usage (inherits exact versioned gate from shared CI kit):
 #   include:
-#     - project: 'qc-quality-control/framework-playwright' # or framework-api / framework-appium
-#       ref: 'v1.2.0'
+#     - project: '<group>/qa-ci-kit'
+#       ref: 'main'
 #       file: '/ci/security.gitlab-ci.yml'
 
 secret-scan:

@@ -2,7 +2,7 @@
 #
 # Consumer usage:
 #   include:
-#     - project: 'qc-quality-control/qa-ci-kit'
+#     - project: '<group>/qa-ci-kit'
 #       ref: 'main'
 #       file:
 #         - '/ci/security.gitlab-ci.yml'
@@ -22,7 +22,7 @@ telegram-notify:
     - '[ -x "$KIT_DIR/scripts/ensure-allure-server.sh" ] && "$KIT_DIR/scripts/ensure-allure-server.sh" || true'
     - python3 "$KIT_DIR/scripts/notify_telegram.py"
   rules:
-    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_GITLAB_OTS_FLI'
+    - if: '$TELEGRAM_BOT_TOKEN && ($TELEGRAM_CHAT_ID || $TELEGRAM_CHAT_GITLAB_OTS_FLI)'
       when: always
     - when: never
   allow_failure: true
