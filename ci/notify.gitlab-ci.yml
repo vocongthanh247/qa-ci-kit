@@ -1,0 +1,28 @@
+# Shared Telegram Notification Job (Single Source of Truth)
+#
+# Consumer usage:
+#   include:
+#     - project: 'qc-quality-control/qa-ci-kit'
+#       ref: 'main'
+#       file:
+#         - '/ci/security.gitlab-ci.yml'
+#         - '/ci/notify.gitlab-ci.yml'
+
+telegram-notify:
+  stage: notify
+  tags:
+    - macmini
+  variables:
+    GIT_DEPTH: "1"
+  timeout: 2m
+  when: always
+  script:
+    - export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    - KIT_DIR="${QA_CI_KIT_DIR:-/Users/Shared/qa-ci-kit}"
+    - '[ -x "$KIT_DIR/scripts/ensure-allure-server.sh" ] && "$KIT_DIR/scripts/ensure-allure-server.sh" || true'
+    - python3 "$KIT_DIR/scripts/notify_telegram.py"
+  rules:
+    - if: '$TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_GITLAB_OTS_FLI'
+      when: always
+    - when: never
+  allow_failure: true
