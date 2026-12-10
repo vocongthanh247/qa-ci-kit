@@ -160,3 +160,76 @@ def resolve_policy(root: Path | None = None, env: Mapping[str, str] | None = Non
         targets_reason=targets_reason,
         ignore_diff=ignore_diff,
     )
+
+
+def detect_host_resources() -> tuple[int, float]:
+    """Return `(cpu_cores, ram_gb)` of the current host (macOS / Linux)."""
+    cpu_cores = os.cpu_count() or 2
+    ram_gb = 8.0
+    try:
+        if os.name == "posix" and Path("/proc/meminfo").is_file():
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("MemTotal:"):
+                    kb = int(line.split()[1])
+                    ram_gb = kb / (1024 * 1024)
+                    break
+        else:
+            out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, stderr=subprocess.DEVNULL).strip()
+            ram_gb = int(out) / (1024 ** 3)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        pass
+    return cpu_cores, round(ram_gb, 2)
+
+
+def resolve_concurrency(
+    kind: str,
+    env: Mapping[str, str] | None = None,
+    cpu_cores: int | None = None,
+    ram_gb: float | None = None,
+) -> tuple[int, str]:
+    """
+    Compute safe maximum intra-layer concurrency from host CPU & RAM.
+
+    Precedence:
+    1. Explicit env override (`CI_THREADS` / `PW_WORKERS` for web / `API_THREADS` for api).
+    2. Hardware-aware sizing with safe upper caps:
+       - `mobile`: always 1 per physical device.
+       - `api` (IO-bound): `min(max(2, cpu_cores), 8)`
+       - `web` (Chromium RAM-bound ~2.5GB/worker): `min(max(2, cpu_cores // 2), max(1, int(ram_gb // 2.5)), 8)`
+    """
+    environ = os.environ if env is None else env
+    normalized = kind.strip().lower()
+    if normalized == "mobile":
+        return 1, "mobile_single_device"
+
+    override_keys = ("PW_WORKERS", "CI_THREADS") if normalized == "web" else ("API_THREADS", "CI_THREADS")
+    for key in override_keys:
+        raw = environ.get(key, "").strip()
+        if raw.isdigit() and int(raw) >= 1:
+            return int(raw), f"env:{key}={raw}"
+
+    detected_cpu, detected_ram = detect_host_resources()
+    cores = detected_cpu if cpu_cores is None else max(1, cpu_cores)
+    ram = detected_ram if ram_gb is None else max(1.0, ram_gb)
+
+    if normalized == "web":
+        by_cpu = max(2, cores // 2)
+        by_ram = max(1, int(ram // 2.5))
+        workers = min(by_cpu, by_ram, 8)
+        return max(1, workers), f"auto(web:{cores}c,{ram:.0f}GB)"
+
+    threads = min(max(2, cores), 8)
+    return threads, f"auto(api:{cores}c,{ram:.0f}GB)"
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Resolve CI policy or host-aware concurrency.")
+    parser.add_argument("--concurrency", choices=["api", "web", "mobile"], help="Print optimal worker/thread count for this host.")
+    args = parser.parse_args()
+    if args.concurrency:
+        count, _reason = resolve_concurrency(args.concurrency)
+        print(count)
+    else:
+        print(resolve_policy().summary())

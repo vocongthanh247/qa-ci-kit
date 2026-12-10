@@ -87,6 +87,18 @@ class CiPolicyTest(unittest.TestCase):
         self.assertEqual(policy.targets, ())
         self.assertTrue(policy.ignore_diff)
 
+    def test_concurrency_auto_sizing_by_host_hardware(self) -> None:
+        self.assertEqual(ci_policy.resolve_concurrency("api", env={}, cpu_cores=12, ram_gb=24)[0], 8)
+        self.assertEqual(ci_policy.resolve_concurrency("api", env={}, cpu_cores=4, ram_gb=8)[0], 4)
+        self.assertEqual(ci_policy.resolve_concurrency("web", env={}, cpu_cores=10, ram_gb=16)[0], 5)
+        self.assertEqual(ci_policy.resolve_concurrency("web", env={}, cpu_cores=16, ram_gb=32)[0], 8)
+        self.assertEqual(ci_policy.resolve_concurrency("web", env={}, cpu_cores=4, ram_gb=4)[0], 1)
+        self.assertEqual(ci_policy.resolve_concurrency("mobile", env={}, cpu_cores=16, ram_gb=32)[0], 1)
+
+    def test_concurrency_respects_explicit_env_override(self) -> None:
+        self.assertEqual(ci_policy.resolve_concurrency("api", env={"API_THREADS": "6"}, cpu_cores=2, ram_gb=4)[0], 6)
+        self.assertEqual(ci_policy.resolve_concurrency("web", env={"PW_WORKERS": "3"}, cpu_cores=16, ram_gb=32)[0], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
