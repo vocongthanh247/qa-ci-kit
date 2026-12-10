@@ -10,6 +10,7 @@ description: >-
 
 ## Step 1 — Pre-Flight Compile Gate & Runner Execution Discipline
 - **Run Static Gates First**: Always run `npm run typecheck` (TS) or `./mvnw -B -ntp test-compile` (Java) + `python3 scripts/check_hygiene.py` first; stop immediately if compilation or hygiene fails.
+- **Sequential Cross-Layer Execution (No API + UI Parallel Collision)**: Never launch API and UI test suites in parallel against the same shared environment (`dev`/`qc`/`staging`). Always finish the API suite before starting the UI suite; only split workers *within* one suite/layer at a time.
 - **Web / Mobile TypeScript Execution Rules**:
   - **Trailing-Space Case-ID `--grep`**: Always escape dots AND include a trailing space after the case ID (`--grep "<CASE_ID> "`, e.g. `--grep "TC2\.1 "`) so `TC2.1` never substring-matches `TC2.10` or `TC2.13`.
   - **Preserve HTML & JSON Reports**: Never pass bare `--reporter=list` on real runs (which overwrites config reporters and leaves stale `playwright-report/` on disk); keep config reporters or pass `--reporter=list,html` (and pass `--reporter=list` when running `--list`).
