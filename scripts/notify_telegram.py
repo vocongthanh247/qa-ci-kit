@@ -97,7 +97,7 @@ def classify_job(
     if STANDARDS_RE.search(clean):
         match = re.search(r"- \[([a-z-]+)\] ([^\s]+)", clean)
         return "standards", f"{match.group(1)} at {match.group(2)}" if match else "standards check failed"
-    if BUILD_RE.search(clean) and not PW_FAILED_RE.search(clean):
+    if BUILD_RE.search(clean) and not PW_FAILED_RE.search(clean) and not MVN_TESTS_RE.search(clean):
         return "build", "dependency/compile error before tests ran"
 
     if suite:
