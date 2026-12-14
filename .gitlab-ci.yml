@@ -48,7 +48,7 @@ deploy-macmini:
     - DATA_DIR="${QA_REPORT_DATA_DIR:-/Users/Shared/qa-reports}"
     - mkdir -p "$TARGET_DIR" "$DATA_DIR/reports"
     - rsync -a --delete --exclude '.git' --exclude '.env*' "$CI_PROJECT_DIR/" "$TARGET_DIR/"
-    - chmod +x "$TARGET_DIR/scripts/ensure-allure-server.sh" "$TARGET_DIR/scripts/publish_allure.py" "$TARGET_DIR/scripts/notify_telegram.py"
+    - chmod +x "$TARGET_DIR/scripts/ensure-allure-server.sh" "$TARGET_DIR/scripts/publish_allure.py" "$TARGET_DIR/scripts/notify_telegram.py" "$TARGET_DIR/scripts/preflight_check.py"
     - "$TARGET_DIR/scripts/ensure-allure-server.sh"
     - python3 "$TARGET_DIR/scripts/publish_allure.py" --rebuild-index-only
   rules:

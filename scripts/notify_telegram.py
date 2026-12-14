@@ -60,7 +60,7 @@ BUILD_RE = re.compile(
     re.I,
 )
 INFRA_TRACE_RE = re.compile(
-    r"NAVIGATION_TIMEOUT_AFTER_RELOADS|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|Target closed|"
+    r"PREFLIGHT_FAILED|NAVIGATION_TIMEOUT_AFTER_RELOADS|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|Target closed|"
     r"browser has been closed|out of memory|OOM",
     re.I,
 )
@@ -97,6 +97,9 @@ def classify_job(
     if STANDARDS_RE.search(clean):
         match = re.search(r"- \[([a-z-]+)\] ([^\s]+)", clean)
         return "standards", f"{match.group(1)} at {match.group(2)}" if match else "standards check failed"
+    preflight = re.search(r"\[PREFLIGHT_FAILED\]\s*(.+)", clean)
+    if preflight:
+        return "infra", preflight.group(1).strip()[:140]
     if BUILD_RE.search(clean) and not PW_FAILED_RE.search(clean) and not MVN_TESTS_RE.search(clean):
         return "build", "dependency/compile error before tests ran"
 
