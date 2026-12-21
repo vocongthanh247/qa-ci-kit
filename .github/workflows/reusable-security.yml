@@ -1,0 +1,54 @@
+name: Reusable Security & Secret Scan
+
+on:
+  workflow_call:
+    inputs:
+      scan_mode:
+        description: "Gitleaks scan scope: 'full' (entire repo history) or 'diff' (latest commit HEAD)"
+        required: false
+        type: string
+        default: "full"
+      gitleaks_version:
+        description: "Gitleaks binary release version"
+        required: false
+        type: string
+        default: "8.24.2"
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret & Hygiene Scan (qa-ci-kit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify no forbidden secret or local database files are tracked
+        run: |
+          BAD_FILES=$(git ls-files | grep -E '(^|/)\.env($|\.[^e])|\.db$|\.wrangler/' || true)
+          if [ -n "$BAD_FILES" ]; then
+            echo "❌ Forbidden secret/local file tracked in Git:"
+            echo "$BAD_FILES"
+            exit 1
+          fi
+          echo "✅ No forbidden .env, *.db, or .wrangler files tracked."
+
+      - name: Run Gitleaks secret scanner
+        run: |
+          VER="${{ inputs.gitleaks_version }}"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VER}/gitleaks_${VER}_linux_x64.tar.gz" | tar -xz gitleaks
+
+          CONFIG_ARGS=""
+          if [ -f ".gitleaks.toml" ]; then
+            CONFIG_ARGS="--config=.gitleaks.toml"
+          fi
+
+          if [ "${{ inputs.scan_mode }}" = "diff" ]; then
+            ./gitleaks git . $CONFIG_ARGS --log-opts="-n 1 HEAD" --redact --no-banner --verbose
+          else
+            ./gitleaks detect --source . $CONFIG_ARGS --redact --no-banner --verbose
+          fi

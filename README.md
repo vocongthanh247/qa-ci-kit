@@ -3,6 +3,7 @@
 Single Source of Truth cho hạ tầng CI/CD dùng chung giữa mọi repo Automation (API, Web UI, Mobile) trên GitLab CI và GitHub Actions.
 
 ## Thành phần chính
+- `.github/workflows/reusable-security.yml`: Reusable Workflow (`workflow_call`) dùng chung cho mọi repo GitHub Actions (chặn `.env`/`*.db`/`.wrangler` + Gitleaks).
 - `.github/workflows/ci.yml`: GitHub Actions CI gồm Gitleaks `secret-scan`, `check_hygiene.py`, `py_compile`, và Telegram notify.
 - `ci/security.gitlab-ci.yml`: Cổng quét secret bắt buộc (Gitleaks diff scan) cho GitLab CI.
 - `ci/notify.gitlab-ci.yml`: Job `telegram-notify` dùng chung (tự đảm bảo Allure server đang chạy + định tuyến topic Telegram theo `TELEGRAM_THREAD_<PORTAL>`).
