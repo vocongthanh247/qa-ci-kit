@@ -1,0 +1,72 @@
+name: Reusable Performance Test (k6)
+
+on:
+  workflow_call:
+    inputs:
+      script_path:
+        description: "Path to the k6 entry script relative to working_directory"
+        required: true
+        type: string
+      target_url:
+        description: "Base URL of the environment under test"
+        required: true
+        type: string
+      k6_version:
+        description: "Grafana k6 container tag"
+        required: false
+        type: string
+        default: "0.54.0"
+      extra_args:
+        description: "Additional flags forwarded to k6 run"
+        required: false
+        type: string
+        default: ""
+      working_directory:
+        description: "Directory mounted into the k6 container"
+        required: false
+        type: string
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  perf-k6:
+    name: Performance Test (k6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run k6 via Docker
+        env:
+          PERF_SCRIPT: ${{ inputs.script_path }}
+          PERF_TARGET_URL: ${{ inputs.target_url }}
+          K6_VERSION: ${{ inputs.k6_version }}
+          K6_EXTRA_ARGS: ${{ inputs.extra_args }}
+          WORK_DIR: ${{ inputs.working_directory }}
+        run: |
+          set -eu
+          ABS_DIR="$(cd "${WORK_DIR}" && pwd)"
+          if [ ! -f "${ABS_DIR}/${PERF_SCRIPT}" ]; then
+            echo "Perf script not found: ${ABS_DIR}/${PERF_SCRIPT}" >&2
+            exit 1
+          fi
+          SUMMARY_NAME="k6-summary.json"
+          docker run --rm \
+            --add-host=host.docker.internal:host-gateway \
+            -v "${ABS_DIR}:/work:rw" \
+            -w /work \
+            -e BASE_URL="${PERF_TARGET_URL}" \
+            "grafana/k6:${K6_VERSION}" \
+            run --summary-export="/work/${SUMMARY_NAME}" ${K6_EXTRA_ARGS} "/work/${PERF_SCRIPT}"
+
+      - name: Upload k6 summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-summary
+          path: ${{ inputs.working_directory }}/k6-summary.json
+          if-no-files-found: ignore
+          retention-days: 14

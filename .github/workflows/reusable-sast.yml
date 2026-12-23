@@ -1,0 +1,106 @@
+name: Reusable SAST & SCA Scan (Semgrep + Trivy)
+
+# Opt-in for APPLICATION / PRODUCT repositories.
+# Pure test repositories should continue using reusable-security.yml (Gitleaks) only.
+
+on:
+  workflow_call:
+    inputs:
+      target_path:
+        description: "Directory path to scan relative to repo root"
+        required: false
+        type: string
+        default: "."
+      semgrep_config:
+        description: "Semgrep config ruleset (e.g. 'auto', 'p/typescript', 'p/security-audit')"
+        required: false
+        type: string
+        default: "auto"
+      trivy_severity:
+        description: "Trivy severities that fail the job"
+        required: false
+        type: string
+        default: "HIGH,CRITICAL"
+      run_semgrep:
+        description: "Enable Semgrep SAST scan"
+        required: false
+        type: boolean
+        default: true
+      run_trivy_fs:
+        description: "Enable Trivy fs vulnerability & misconfig scan"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  sast-semgrep:
+    if: ${{ inputs.run_semgrep }}
+    name: SAST Scan (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep via Docker
+        env:
+          SAST_CONFIG: ${{ inputs.semgrep_config }}
+          SAST_TARGET: ${{ inputs.target_path }}
+        run: |
+          set -eu
+          docker run --rm \
+            -v "${PWD}:/src:rw" \
+            -w /src \
+            semgrep/semgrep:1.102.0 \
+            semgrep scan \
+              --config "${SAST_CONFIG}" \
+              --error \
+              --json-output=semgrep-report.json \
+              "${SAST_TARGET}"
+
+      - name: Upload Semgrep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-sast-report
+          path: semgrep-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sca-trivy:
+    if: ${{ inputs.run_trivy_fs }}
+    name: SCA & IaC Scan (Trivy fs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy fs via Docker
+        env:
+          SCA_SEVERITY: ${{ inputs.trivy_severity }}
+          SCA_TARGET: ${{ inputs.target_path }}
+        run: |
+          set -eu
+          docker run --rm \
+            -v "${PWD}:/src:rw" \
+            aquasec/trivy:0.58.1 \
+            fs \
+              --scanners vuln,misconfig \
+              --severity "${SCA_SEVERITY}" \
+              --exit-code 1 \
+              --format json \
+              --output /src/trivy-fs-report.json \
+              "/src/${SCA_TARGET}"
+
+      - name: Upload Trivy fs report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-report
+          path: trivy-fs-report.json
+          if-no-files-found: ignore
+          retention-days: 14

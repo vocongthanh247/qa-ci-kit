@@ -1,0 +1,66 @@
+# Shared Opt-In SAST (Semgrep) & SCA/IaC (Trivy fs) Templates
+#
+# Intended for APPLICATION / PRODUCT repositories (Backend, Frontend, Services).
+# Pure QA test repositories (api-*, ui-*, mobile-*) should include
+# /ci/security.gitlab-ci.yml (Gitleaks) and /ci/notify.gitlab-ci.yml only —
+# running SAST on test suites produces noise from intentional negative payloads.
+#
+# Optional variables:
+#   - SAST_CONFIG: Semgrep ruleset (default: "auto")
+#   - SAST_TARGET: Path to scan (default: ".")
+#   - SCA_SEVERITY: Trivy severity threshold (default: "HIGH,CRITICAL")
+#   - SCA_TARGET: Path to scan (default: ".")
+
+.qa-sast-semgrep:
+  stage: test
+  image:
+    name: semgrep/semgrep:1.102.0
+    entrypoint: [""]
+  timeout: 15m
+  interruptible: true
+  allow_failure: false
+  variables:
+    SAST_CONFIG: "auto"
+    SAST_TARGET: "."
+  script:
+    - |
+      set -eu
+      echo "Running Semgrep SAST (${SAST_CONFIG}) on ${SAST_TARGET}..."
+      semgrep scan \
+        --config "${SAST_CONFIG}" \
+        --error \
+        --json-output=semgrep-report.json \
+        "${SAST_TARGET}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - semgrep-report.json
+
+.qa-sca-trivy:
+  stage: test
+  image:
+    name: aquasec/trivy:0.58.1
+    entrypoint: [""]
+  timeout: 15m
+  interruptible: true
+  allow_failure: false
+  variables:
+    SCA_SEVERITY: "HIGH,CRITICAL"
+    SCA_TARGET: "."
+  script:
+    - |
+      set -eu
+      echo "Running Trivy fs SCA/IaC scan (${SCA_SEVERITY}) on ${SCA_TARGET}..."
+      trivy fs \
+        --scanners vuln,misconfig \
+        --severity "${SCA_SEVERITY}" \
+        --exit-code 1 \
+        --format json \
+        --output trivy-fs-report.json \
+        "${SCA_TARGET}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - trivy-fs-report.json

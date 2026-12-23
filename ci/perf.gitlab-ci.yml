@@ -1,0 +1,46 @@
+# Shared Reusable Performance Testing Gate (Grafana k6)
+#
+# Architecture:
+#   - Tier 1 (PR / MR): Run a short smoke script (1-2 min) with generous thresholds
+#     to catch severe regressions (missing index, N+1, event-loop blocking).
+#   - Tier 2 (Nightly / Dedicated Staging): Run Open Model load/stress/soak scripts
+#     (ramping-arrival-rate / constant-arrival-rate) to avoid Coordinated Omission.
+#   - Exit code 99 indicates a k6 threshold breach and automatically fails the job.
+#
+# Required CI/CD variables (fail-fast):
+#   - PERF_SCRIPT: Path to the k6 entry script (e.g. tests/perf/smoke.js)
+#   - PERF_TARGET_URL: Base URL of the environment under test
+#
+# Optional variables:
+#   - K6_EXTRA_ARGS: Additional k6 CLI flags (e.g. "--tag env=staging")
+#   - K6_SUMMARY_FILE: Summary JSON path (default: k6-summary.json)
+
+.qa-perf-k6:
+  stage: test
+  image:
+    name: grafana/k6:0.54.0
+    entrypoint: [""]
+  timeout: 30m
+  interruptible: true
+  allow_failure: false
+  variables:
+    K6_SUMMARY_FILE: "k6-summary.json"
+  script:
+    - |
+      set -eu
+      : "${PERF_SCRIPT:?Missing PERF_SCRIPT}"
+      : "${PERF_TARGET_URL:?Missing PERF_TARGET_URL}"
+      if [ ! -f "${PERF_SCRIPT}" ]; then
+        echo "Perf script not found: ${PERF_SCRIPT}" >&2
+        exit 1
+      fi
+      echo "Running k6 script ${PERF_SCRIPT} against ${PERF_TARGET_URL}..."
+      BASE_URL="${PERF_TARGET_URL}" k6 run \
+        --summary-export="${K6_SUMMARY_FILE}" \
+        ${K6_EXTRA_ARGS:-} \
+        "${PERF_SCRIPT}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - "${K6_SUMMARY_FILE}"

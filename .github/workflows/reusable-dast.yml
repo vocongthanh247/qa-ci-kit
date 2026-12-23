@@ -1,0 +1,111 @@
+name: Reusable DAST API Scan (OWASP ZAP)
+
+on:
+  workflow_call:
+    inputs:
+      openapi_spec:
+        description: "Path to OpenAPI YAML/JSON spec relative to repo root"
+        required: true
+        type: string
+      target_url:
+        description: "Base URL of the API under test"
+        required: true
+        type: string
+      rules_file:
+        description: "Optional path to ZAP rules.tsv file"
+        required: false
+        type: string
+        default: ""
+      ignore_warn:
+        description: "Ignore WARN-only findings (passes -I to zap-api-scan.py)"
+        required: false
+        type: boolean
+        default: false
+      auth_header_name:
+        description: "Optional HTTP auth header name (e.g. Authorization)"
+        required: false
+        type: string
+        default: ""
+      auth_header_site:
+        description: "Optional host filter for ZAP_AUTH_HEADER_SITE"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      auth_header_value:
+        description: "Optional secret header value (e.g. Bearer <token>)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dast-zap:
+    name: DAST OpenAPI Scan (OWASP ZAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run OWASP ZAP zap-api-scan.py via Docker
+        env:
+          DAST_OPENAPI_SPEC: ${{ inputs.openapi_spec }}
+          DAST_TARGET_URL: ${{ inputs.target_url }}
+          DAST_RULES_FILE: ${{ inputs.rules_file }}
+          DAST_IGNORE_WARN: ${{ inputs.ignore_warn }}
+          ZAP_AUTH_HEADER: ${{ inputs.auth_header_name }}
+          ZAP_AUTH_HEADER_VALUE: ${{ secrets.auth_header_value }}
+          ZAP_AUTH_HEADER_SITE: ${{ inputs.auth_header_site }}
+        run: |
+          set -eu
+          if [ ! -f "${DAST_OPENAPI_SPEC}" ]; then
+            echo "OpenAPI spec not found: ${DAST_OPENAPI_SPEC}" >&2
+            exit 1
+          fi
+          WRK="$(mktemp -d)"
+          trap 'rm -rf "${WRK}"' EXIT
+          cp "${DAST_OPENAPI_SPEC}" "${WRK}/openapi.spec"
+          EXTRA_FLAGS=""
+          if [ -n "${DAST_RULES_FILE}" ] && [ -f "${DAST_RULES_FILE}" ]; then
+            cp "${DAST_RULES_FILE}" "${WRK}/rules.tsv"
+            EXTRA_FLAGS="${EXTRA_FLAGS} -c rules.tsv"
+          fi
+          if [ "${DAST_IGNORE_WARN}" = "true" ]; then
+            EXTRA_FLAGS="${EXTRA_FLAGS} -I"
+          fi
+          DOCKER_ENV=""
+          if [ -n "${ZAP_AUTH_HEADER}" ] && [ -n "${ZAP_AUTH_HEADER_VALUE}" ]; then
+            DOCKER_ENV="-e ZAP_AUTH_HEADER -e ZAP_AUTH_HEADER_VALUE"
+            if [ -n "${ZAP_AUTH_HEADER_SITE}" ]; then
+              DOCKER_ENV="${DOCKER_ENV} -e ZAP_AUTH_HEADER_SITE"
+            fi
+          fi
+          STATUS=0
+          # shellcheck disable=SC2086
+          docker run --rm \
+            --add-host=host.docker.internal:host-gateway \
+            -v "${WRK}:/zap/wrk:rw" \
+            ${DOCKER_ENV} \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py \
+            -t openapi.spec \
+            -f openapi \
+            -O "${DAST_TARGET_URL}" \
+            -r zap-report.html \
+            -J zap-report.json \
+            ${EXTRA_FLAGS} || STATUS=$?
+          cp "${WRK}/zap-report.html" ./zap-report.html 2>/dev/null || true
+          cp "${WRK}/zap-report.json" ./zap-report.json 2>/dev/null || true
+          exit "${STATUS}"
+
+      - name: Upload OWASP ZAP reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-dast-report
+          path: |
+            zap-report.html
+            zap-report.json
+          if-no-files-found: ignore
+          retention-days: 14
